@@ -39,11 +39,13 @@ that can use tools.
 
 ```
 Arsvibe/
-├── server/              # Express backend
+├── server/              # Express backend (local dev)
 │   ├── index.js         #   API routes + static frontend serving
 │   ├── llm.js           #   OpenAI-compatible client (models, test, streaming)
 │   ├── agent.js         #   Agent loop (streaming + tool execution)
 │   └── tools.js         #   Local tools: calculator, datetime, memory
+├── worker.js            # Cloudflare Workers entry (same API, same backend modules)
+├── wrangler.toml        # Cloudflare Workers config (static assets from public/)
 ├── public/              # Frontend (vanilla JS, zero build step)
 │   ├── index.html
 │   ├── css/style.css
@@ -52,8 +54,13 @@ Arsvibe/
 └── scripts/
     ├── vendor.js        #   copies browser bundles from node_modules
     ├── mock-llm.js      #   mock OpenAI-compatible server (local testing)
-    └── e2e-test.js      #   end-to-end test against the mock
+    ├── e2e-test.js      #   end-to-end test against the mock (Express)
+    └── worker-test.js   #   end-to-end test of the Workers entry (local)
 ```
+
+The backend modules (`server/llm.js`, `server/agent.js`, `server/tools.js`) are
+platform-agnostic — they only use `fetch`, `AbortSignal` and `TextDecoder` — so
+the exact same agent logic runs on the Express server and on Cloudflare Workers.
 
 The **backend is a credential-safe proxy**: the browser sends your API key per
 request via headers, and the server forwards them to your provider. The server
@@ -71,6 +78,32 @@ Then open **http://localhost:3000**, open **Settings**, paste your API key
 (for `https://bansos.gratis/v1`), click **Test Connection**, and start chatting.
 
 > The server binds to `0.0.0.0` on port `3000` (override with `PORT=8080 npm start`).
+
+## Deploying to Cloudflare
+
+Arsvibe ships with a **Cloudflare Workers** entry (`worker.js`) that serves the
+frontend as static assets and runs the same backend API — no build step, no
+containers.
+
+```bash
+# Option A — deploy from the repository root (uses the root wrangler.toml)
+cd <repo-root>
+npx wrangler deploy
+
+# Option B — deploy from inside the Arsvibe directory
+cd Arsvibe
+npm install          # postinstall vendors marked + prismjs into public/vendor
+npx wrangler deploy
+```
+
+The first run prompts you to log in with your Cloudflare account (or use
+`CLOUDFLARE_API_TOKEN`). After the deployment finishes, open the printed
+`*.workers.dev` URL. Then open **Settings** in the app, paste your API key for
+`https://bansos.gratis/v1`, click **Test Connection**, and start chatting.
+
+- Static frontend: `index.html`, `css/`, `js/`, `vendor/` are served from `public/` with SPA fallback.
+- API routes: `/api/health`, `/api/test`, `/api/models`, `/api/chat` (SSE), `/api/agent/run`.
+- The Workers entry reuses the exact same backend modules as the Express server.
 
 ## Running the tests
 

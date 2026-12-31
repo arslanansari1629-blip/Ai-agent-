@@ -1,0 +1,16 @@
+name = "arsvibe"
+main = "worker.js"
+compatibility_date = "2025-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Static frontend: index.html, css/, js/, vendor/ are served directly.
+[assets]
+directory = "./public"
+not_found_handling = "single-page-app"
+
+# Default function timeout (seconds) — generous for long agent runs.
+[functions]
+memory_limit = 1024
+
+[observability]
+enabled = true

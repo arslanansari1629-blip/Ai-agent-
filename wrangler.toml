@@ -1,0 +1,21 @@
+# Cloudflare Workers config for the Arsvibe app.
+#
+# The app lives in Arsvibe/ — this root config lets `npx wrangler deploy`
+# work directly from the repository root. To deploy from inside Arsvibe/,
+# use Arsvibe/wrangler.toml instead.
+
+name = "arsvibe"
+main = "Arsvibe/worker.js"
+compatibility_date = "2025-01-01"
+compatibility_flags = ["nodejs_compat"]
+
+# Static frontend (index.html, css/, js/, vendor/) with SPA fallback.
+[assets]
+directory = "Arsvibe/public"
+not_found_handling = "single-page-app"
+
+[functions]
+memory_limit = 1024
+
+[observability]
+enabled = true
