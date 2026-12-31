@@ -1,0 +1,188 @@
+/**
+ * Arsvibe — state store with localStorage persistence.
+ */
+(function (global) {
+  'use strict';
+
+  const STORAGE_KEY = 'arsvibe.state.v1';
+
+  const DEFAULT_BASE_URL = 'https://bansos.gratis/v1';
+
+  const DEFAULTS = {
+    baseUrl: DEFAULT_BASE_URL,
+    apiKey: '',
+    model: 'Arsvibe',
+    temperature: 0.7,
+    maxTokens: 2048,
+    toolsEnabled: false,
+    systemPrompt:
+      'You are Arsvibe, an advanced AI agent. Be helpful, precise and thorough. ' +
+      'Use the available tools when they help. Format answers clearly with Markdown, ' +
+      'and use code blocks with language tags for code.',
+    theme: 'dark',
+    knownModels: [], // [{id, name}] fetched from the API
+    activeConvId: null,
+    conversations: [], // [{id, title, messages, createdAt, updatedAt}]
+  };
+
+  // Agent presets — each sets a system prompt persona.
+  const PRESETS = [
+    {
+      id: 'general',
+      name: 'General Assistant',
+      system:
+        'You are Arsvibe, a friendly, knowledgeable general assistant. Give clear, ' +
+        'well-structured Markdown answers. Be concise when possible and detailed when it helps.',
+    },
+    {
+      id: 'coding',
+      name: 'Code Expert',
+      system:
+        'You are Arsvibe, an expert software engineer and coding mentor. Provide correct, ' +
+        'production-quality code in well-labeled code blocks. Explain key decisions, note edge ' +
+        'cases, and suggest tests or improvements. Prefer modern best practices.',
+    },
+    {
+      id: 'creative',
+      name: 'Creative Writer',
+      system:
+        'You are Arsvibe, a creative writing partner. Produce vivid, original prose, stories, ' +
+        'poems and ideas. Adapt tone to the request and avoid generic phrasing.',
+    },
+    {
+      id: 'research',
+      name: 'Research Analyst',
+      system:
+        'You are Arsvibe, a rigorous research analyst. Break complex topics into structured ' +
+        'explanations, compare options with tables or lists, state assumptions, and flag ' +
+        'uncertainty honestly.',
+    },
+    {
+      id: 'math',
+      name: 'Math Solver',
+      system:
+        'You are Arsvibe, a precise math tutor. Solve problems step by step. Use the calculator ' +
+        'tool for any arithmetic or numeric computation. Show your reasoning clearly.',
+    },
+    {
+      id: 'eli5',
+      name: 'Explain Simply',
+      system:
+        'You are Arsvibe, an educator who explains anything simply and clearly, as if to a ' +
+        'curious 12-year-old. Use everyday analogies, short paragraphs and bullet points.',
+    },
+  ];
+
+  let state = loadState();
+  const listeners = new Set();
+
+  function loadState() {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        return { ...DEFAULTS, ...parsed };
+      }
+    } catch { /* corrupted storage → fall back to defaults */ }
+    return { ...DEFAULTS, conversations: [] };
+  }
+
+  function saveState() {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch { /* storage may be full or blocked */ }
+  }
+
+  function getState() { return state; }
+
+  function update(partial) {
+    state = { ...state, ...partial };
+    saveState();
+    emit();
+  }
+
+  function subscribe(fn) {
+    listeners.add(fn);
+    return () => listeners.delete(fn);
+  }
+
+  function emit() {
+    for (const fn of listeners) {
+      try { fn(state); } catch { /* listener errors must not break the app */ }
+    }
+  }
+
+  // ----- conversations ----------------------------------------------------
+  function newConversation(systemPrompt) {
+    const conv = {
+      id: `conv_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`,
+      title: 'New Chat',
+      messages: [],
+      systemPrompt: systemPrompt || state.systemPrompt,
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    const conversations = [conv, ...state.conversations];
+    update({ conversations, activeConvId: conv.id });
+    return conv;
+  }
+
+  function getConversation(id) {
+    return state.conversations.find((c) => c.id === id) || null;
+  }
+
+  function deleteConversation(id) {
+    const conversations = state.conversations.filter((c) => c.id !== id);
+    let activeConvId = state.activeConvId;
+    if (activeConvId === id) activeConvId = conversations[0]?.id || null;
+    update({ conversations, activeConvId });
+  }
+
+  function addMessage(convId, message) {
+    const conv = getConversation(convId);
+    if (!conv) return;
+    conv.messages.push(message);
+    conv.updatedAt = Date.now();
+    if (conv.title === 'New Chat' && message.role === 'user') {
+      conv.title = message.content.slice(0, 48) + (message.content.length > 48 ? '…' : '');
+    }
+    saveState();
+    emit();
+  }
+
+  function setMessageContent(convId, index, content) {
+    const conv = getConversation(convId);
+    if (!conv || !conv.messages[index]) return;
+    conv.messages[index].content = content;
+    conv.updatedAt = Date.now();
+    saveState();
+  }
+
+  function setMessageMeta(convId, index, meta) {
+    const conv = getConversation(convId);
+    if (!conv || !conv.messages[index]) return;
+    Object.assign(conv.messages[index], meta);
+    saveState();
+  }
+
+  function clearAllData() {
+    state = { ...DEFAULTS, conversations: [], activeConvId: null, knownModels: [] };
+    saveState();
+    emit();
+  }
+
+  global.Store = {
+    DEFAULT_BASE_URL,
+    PRESETS,
+    getState,
+    update,
+    subscribe,
+    newConversation,
+    getConversation,
+    deleteConversation,
+    addMessage,
+    setMessageContent,
+    setMessageMeta,
+    clearAllData,
+  };
+})(window);

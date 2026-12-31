@@ -1,0 +1,277 @@
+/**
+ * Arsvibe — local agent tools.
+ *
+ * These are deterministic, network-free tools the agent can call during a
+ * conversation (OpenAI-compatible function calling). They are executed
+ * server-side so the model never needs direct network access.
+ */
+'use strict';
+
+// ---------------------------------------------------------------------------
+// In-memory scratchpad memory, keyed by conversation id.
+// ---------------------------------------------------------------------------
+const memoryStore = new Map();
+
+function getMemory(memoryKey) {
+  if (!memoryKey) return null;
+  if (!memoryStore.has(memoryKey)) memoryStore.set(memoryKey, []);
+  return memoryStore.get(memoryKey);
+}
+
+// ---------------------------------------------------------------------------
+// Safe math expression evaluator — a small recursive-descent parser.
+// No eval / Function usage — fully sandboxed.
+//
+// grammar:
+//   expr    := term (('+'|'-') term)*
+//   term    := factor (('*'|'/'|'%') factor)*
+//   factor  := unary ('^' factor)?        (right associative)
+//   unary   := ('-'|'+') unary | primary
+//   primary := number | constant | func '(' args ')' | '(' expr ')'
+// ---------------------------------------------------------------------------
+const FUNCTIONS = {
+  sqrt: Math.sqrt, cbrt: Math.cbrt, abs: Math.abs,
+  sin: Math.sin, cos: Math.cos, tan: Math.tan,
+  asin: Math.asin, acos: Math.acos, atan: Math.atan,
+  atan2: (a, b) => Math.atan2(a, b),
+  log: Math.log, ln: Math.log, log10: Math.log10,
+  exp: Math.exp,
+  round: (x, d = 0) => { const p = 10 ** d; return Math.round(x * p) / p; },
+  floor: Math.floor, ceil: Math.ceil,
+  min: Math.min, max: Math.max,
+  sign: Math.sign,
+};
+
+const CONSTANTS = { pi: Math.PI, e: Math.E, tau: Math.PI * 2 };
+
+const TOKEN_RE =
+  /\s*(?:(?<num>[0-9]*\.?[0-9]+(?:[eE][+-]?[0-9]+)?)|(?<name>[A-Za-z_][A-Za-z0-9_]*)|(?<op>[()+\-*/%^,]))/g;
+
+function tokenizeExpr(expr) {
+  const tokens = [];
+  TOKEN_RE.lastIndex = 0;
+  let m;
+  let consumed = 0;
+  while ((m = TOKEN_RE.exec(expr)) !== null) {
+    const gap = expr.slice(consumed, m.index).replace(/\s/g, '');
+    if (gap !== '') throw new Error(`Unexpected character in expression: "${gap}"`);
+    consumed = TOKEN_RE.lastIndex;
+    if (m.groups.num !== undefined) tokens.push({ type: 'num', value: parseFloat(m.groups.num) });
+    else if (m.groups.name !== undefined) tokens.push({ type: 'name', value: m.groups.name });
+    else if (m.groups.op !== undefined) tokens.push({ type: 'op', value: m.groups.op });
+  }
+  const tail = expr.slice(consumed).replace(/\s/g, '');
+  if (tail !== '') throw new Error(`Unexpected character in expression: "${tail}"`);
+  return tokens;
+}
+
+class Parser {
+  constructor(tokens) { this.tokens = tokens; this.i = 0; }
+
+  peek() { return this.tokens[this.i]; }
+  next() { return this.tokens[this.i++]; }
+
+  parseExpr() {
+    let left = this.parseTerm();
+    while (this.peek() && this.peek().type === 'op' && (this.peek().value === '+' || this.peek().value === '-')) {
+      const op = this.next().value;
+      const right = this.parseTerm();
+      left = op === '+' ? left + right : left - right;
+    }
+    return left;
+  }
+
+  parseTerm() {
+    let left = this.parseFactor();
+    while (this.peek() && this.peek().type === 'op' && ['*', '/', '%'].includes(this.peek().value)) {
+      const op = this.next().value;
+      const right = this.parseFactor();
+      if (op === '*') left = left * right;
+      else if (op === '/') left = left / right;
+      else left = left % right;
+    }
+    return left;
+  }
+
+  parseFactor() {
+    const base = this.parseUnary();
+    if (this.peek() && this.peek().type === 'op' && this.peek().value === '^') {
+      this.next();
+      return base ** this.parseFactor(); // right associative
+    }
+    return base;
+  }
+
+  parseUnary() {
+    const tok = this.peek();
+    if (tok && tok.type === 'op' && (tok.value === '-' || tok.value === '+')) {
+      this.next();
+      const v = this.parseUnary();
+      return tok.value === '-' ? -v : v;
+    }
+    return this.parsePrimary();
+  }
+
+  parsePrimary() {
+    const tok = this.next();
+    if (!tok) throw new Error('Unexpected end of expression');
+    if (tok.type === 'num') return tok.value;
+    if (tok.type === 'op' && tok.value === '(') {
+      const v = this.parseExpr();
+      const close = this.next();
+      if (!close || close.type !== 'op' || close.value !== ')') throw new Error('Missing closing parenthesis');
+      return v;
+    }
+    if (tok.type === 'name') {
+      const name = tok.value.toLowerCase();
+      if (name in CONSTANTS) return CONSTANTS[name];
+      if (FUNCTIONS[name]) {
+        const open = this.next();
+        if (!open || open.type !== 'op' || open.value !== '(') throw new Error(`Function "${tok.value}" must be called with parentheses`);
+        const args = [this.parseExpr()];
+        while (this.peek() && this.peek().type === 'op' && this.peek().value === ',') {
+          this.next();
+          args.push(this.parseExpr());
+        }
+        const close = this.next();
+        if (!close || close.type !== 'op' || close.value !== ')') throw new Error(`Missing closing parenthesis in call to "${tok.value}"`);
+        const val = FUNCTIONS[name](...args);
+        if (Number.isNaN(val)) throw new Error(`Function "${name}" produced NaN`);
+        return val;
+      }
+      throw new Error(`Unknown name: "${tok.value}"`);
+    }
+    throw new Error(`Unexpected token: "${tok.value ?? 'end'}"`);
+  }
+}
+
+function evalExpr(expr) {
+  const tokens = tokenizeExpr(expr);
+  if (!tokens.length) throw new Error('Empty expression');
+  return new Parser(tokens).parseExpr();
+}
+
+// ---------------------------------------------------------------------------
+// Tool implementations
+// ---------------------------------------------------------------------------
+
+function toolCalculator(args) {
+  const expression = String(args.expression || '').trim();
+  const result = evalExpr(expression);
+  return `Result: ${expression} = ${result}`;
+}
+
+function toolGetDateTime(args) {
+  const now = new Date();
+  const timezone = args && args.timezone ? String(args.timezone) : undefined;
+  let tzInfo;
+  try {
+    const tz = timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
+    tzInfo = new Intl.DateTimeFormat('en-US', { timeZone: tz, timeZoneName: 'long' })
+      .formatToParts(now)
+      .find((p) => p.type === 'timeZoneName')?.value || tz;
+  } catch {
+    tzInfo = 'UTC';
+  }
+  return [
+    'Current date and time:',
+    `- ISO (UTC): ${now.toISOString()}`,
+    `- Local: ${now.toString()}`,
+    `- Timezone: ${tzInfo}`,
+    `- Unix timestamp: ${Math.floor(now.getTime() / 1000)}`,
+  ].join('\n');
+}
+
+function toolMemory(args) {
+  const action = String(args.action || 'get').toLowerCase();
+  const memory = getMemory(args.key || 'default');
+  if (action === 'save') {
+    const note = String(args.note || '').trim();
+    if (!note) throw new Error('note is required for save');
+    memory.push({ at: new Date().toISOString(), note });
+    if (memory.length > 200) memory.splice(0, memory.length - 200);
+    return `Saved note #${memory.length} to memory.`;
+  }
+  if (action === 'delete') {
+    const n = memory.length;
+    memory.length = 0;
+    return `Cleared ${n} note(s) from memory.`;
+  }
+  if (action === 'get') {
+    if (!memory.length) return 'Memory is empty.';
+    return memory.map((m, i) => `${i + 1}. [${m.at}] ${m.note}`).join('\n');
+  }
+  throw new Error(`Unknown memory action: ${action}`);
+}
+
+const TOOL_DEFINITIONS = [
+  {
+    type: 'function',
+    function: {
+      name: 'calculator',
+      description:
+        'Evaluate a mathematical expression exactly. Use for any arithmetic, algebra, trigonometry or numeric computation instead of computing by hand.',
+      parameters: {
+        type: 'object',
+        properties: {
+          expression: { type: 'string', description: 'Math expression, e.g. "(3 + 4) * 2", "sqrt(2)", "2*pi*60"' },
+        },
+        required: ['expression'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'get_current_datetime',
+      description: 'Get the current date, time, timezone and Unix timestamp. Use whenever current date/time is relevant.',
+      parameters: {
+        type: 'object',
+        properties: {
+          timezone: { type: 'string', description: 'Optional IANA timezone, e.g. "Asia/Kolkata"' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'memory',
+      description:
+        'A persistent scratchpad for this conversation. Save important facts, decisions or notes so they survive across the conversation, or retrieve/clear them.',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['save', 'get', 'delete'], description: 'Action to perform' },
+          note: { type: 'string', description: 'Note text (for save)' },
+          key: { type: 'string', description: 'Memory slot key (default "default")' },
+        },
+        required: ['action'],
+      },
+    },
+  },
+];
+
+const TOOL_IMPLEMENTATIONS = {
+  calculator: toolCalculator,
+  get_current_datetime: toolGetDateTime,
+  memory: toolMemory,
+};
+
+function executeTool(name, argsJson) {
+  const fn = TOOL_IMPLEMENTATIONS[name];
+  if (!fn) return `Unknown tool: ${name}`;
+  let args;
+  try {
+    args = argsJson ? JSON.parse(argsJson) : {};
+  } catch {
+    args = {};
+  }
+  try {
+    return String(fn(args));
+  } catch (err) {
+    return `Tool error: ${err.message}`;
+  }
+}
+
+module.exports = { TOOL_DEFINITIONS, executeTool, memoryStore, evalExpr };

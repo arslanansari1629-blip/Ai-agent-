@@ -1,0 +1,34 @@
+{
+  "name": "arsvibe",
+  "version": "1.0.0",
+  "description": "Arsvibe — Advanced AI Agent platform powered by any OpenAI-compatible API (default: https://bansos.gratis/v1)",
+  "main": "server/index.js",
+  "type": "commonjs",
+  "scripts": {
+    "postinstall": "node scripts/vendor.js",
+    "start": "node server/index.js",
+    "dev": "node server/index.js",
+    "mock": "node scripts/mock-llm.js",
+    "test:e2e": "node scripts/e2e-test.js",
+    "test:frontend": "node scripts/frontend-smoke.js",
+    "test": "node scripts/e2e-test.js && node scripts/frontend-smoke.js"
+  },
+  "keywords": [
+    "ai-agent",
+    "openai-compatible",
+    "chat",
+    "arsvibe"
+  ],
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.19.2",
+    "marked": "^12.0.2",
+    "prismjs": "^1.29.0"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "devDependencies": {
+    "jsdom": "^31.3.0"
+  }
+}
