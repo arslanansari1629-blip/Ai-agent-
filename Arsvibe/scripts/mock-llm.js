@@ -57,6 +57,14 @@ const server = http.createServer(async (req, res) => {
     const hasTools = Array.isArray(body.tools) && body.tools.length > 0;
     const hasToolResults = (body.messages || []).some((m) => m.role === 'tool');
 
+    // Mock "provider that rejects streaming": when the client sends
+    // x-mock-no-stream: 1 with stream:true, respond with an error so the
+    // client's streaming→non-streaming fallback can be exercised.
+    if (body.stream === true && req.headers['x-mock-no-stream'] === '1') {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: { message: 'streaming is not supported by this provider' } }));
+    }
+
     // Non-streaming response
     if (body.stream === false) {
       if (hasTools && !hasToolResults) {

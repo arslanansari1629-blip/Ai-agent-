@@ -16,7 +16,7 @@
  * platform-agnostic: they only use fetch, AbortSignal and TextDecoder, which
  * Workers provide, so the exact same agent logic runs in both environments.
  */
-import { testConnection, listModels } from './server/llm.js';
+import { testConnection, listModels, probeChat } from './server/llm.js';
 import { runAgent } from './server/agent.js';
 
 const APP_VERSION = '1.0.0';
@@ -170,7 +170,15 @@ async function handleApi(request, pathname) {
     if (!apiKey) {
       return jsonResponse({ ok: false, baseUrl, error: 'Missing API key. Paste your API key in Settings and try again.' });
     }
-    return jsonResponse(await testConnection({ baseUrl, apiKey }));
+    const result = await testConnection({ baseUrl, apiKey });
+    // Free providers sometimes list models but reject chat requests — probe
+    // with a minimal completion so the UI can show the real chat status.
+    let chat = null;
+    if (result.ok && result.models.length) {
+      chat = await probeChat({ baseUrl, apiKey, model: result.models[0].id });
+      if (!chat.ok) result.ok = false;
+    }
+    return jsonResponse({ ...result, chat });
   }
 
   if (request.method === 'POST' && pathname === '/api/models') {

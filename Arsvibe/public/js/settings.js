@@ -136,8 +136,13 @@
     try {
       const result = await API.testConnection(s.baseUrl, s.apiKey);
       if (result.ok) {
+        const chatNote = result.chat
+          ? (result.chat.ok
+              ? ` · chat ✓`
+              : ` · chat ✗ (${String(result.chat.error || 'no response').slice(0, 120)})`)
+          : '';
         setTestResult(
-          `✓ Connected — ${result.modelCount} model(s) in ${result.latencyMs} ms`,
+          `✓ Connected — ${result.modelCount} model(s) in ${result.latencyMs} ms${chatNote}`,
           'ok'
         );
         if (result.models && result.models.length) {
@@ -146,7 +151,10 @@
         }
         updateConnectionStatus('ok');
       } else {
-        setTestResult(`✗ ${result.error || 'Connection failed'}`, 'err');
+        const chatNote = result.chat && !result.chat.ok
+          ? ` · chat error: ${String(result.chat.error || 'no response').slice(0, 120)}`
+          : '';
+        setTestResult(`✗ ${result.error || 'Connection failed'}${chatNote}`, 'err');
         updateConnectionStatus('err');
       }
     } catch (err) {

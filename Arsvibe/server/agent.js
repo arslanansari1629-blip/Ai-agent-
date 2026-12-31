@@ -17,7 +17,7 @@
  */
 'use strict';
 
-const { streamChat, completeChat } = require('./llm');
+const { streamChat, completeChat, chatCompletion } = require('./llm');
 const { TOOL_DEFINITIONS, executeTool } = require('./tools');
 
 const MAX_TOOL_ROUNDS = 6;
@@ -76,7 +76,7 @@ async function runAgent({ baseUrl, apiKey, model, messages, toolsEnabled, onEven
     let roundUsage = null;
     const assistantMessage = { role: 'assistant', content: '', tool_calls: [] };
 
-    for await (const event of streamChat({
+    for await (const event of chatCompletion({
       baseUrl, apiKey, body, signal,
       onUsage: (u) => { usage = u; roundUsage = u; },
     })) {

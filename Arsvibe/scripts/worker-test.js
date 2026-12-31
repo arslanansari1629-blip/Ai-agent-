@@ -99,22 +99,37 @@ async function main() {
     const health = await (await call('/api/health')).json();
     check('GET /api/health', health.ok === true, health.name);
 
-    // 2. test connection
+    // 2. test connection (includes chat probe)
     const test = await (await call('/api/test', { method: 'POST', headers: CONFIG, body: '{}' })).json();
     check('POST /api/test connects & lists models',
       test.ok === true && test.modelCount >= 4, `${test.modelCount} models, ${test.latencyMs}ms`);
+    check('test connection probes chat completion',
+      test.chat && test.chat.ok === true,
+      test.chat ? (test.chat.content || test.chat.error) : 'no chat probe');
+
+    // 2b. streaming fallback: provider rejects stream:true → client falls
+    // back to a non-streaming completion and still returns the answer.
+    let res = await call('/api/chat', {
+      method: 'POST',
+      headers: { ...CONFIG, 'x-mock-no-stream': '1' },
+      body: JSON.stringify({ model: 'arsvibe', messages: [{ role: 'user', content: 'Hello fallback' }] }),
+    });
+    let events = await readSse(res);
+    const fallbackDeltas = events.filter((e) => e.type === 'delta').map((e) => e.content).join('');
+    check('streaming fallback to non-streaming works',
+      fallbackDeltas.includes('Hello from Arsvibe'), fallbackDeltas.slice(0, 60));
 
     // 3. models
     const models = await (await call('/api/models', { method: 'POST', headers: CONFIG, body: '{}' })).json();
     check('POST /api/models', models.ok === true && models.models.length >= 4, `${models.models.length} models`);
 
     // 4. chat streaming without tools
-    let res = await call('/api/chat', {
+    res = await call('/api/chat', {
       method: 'POST', headers: CONFIG,
       body: JSON.stringify({ model: 'arsvibe', messages: [{ role: 'user', content: 'Hello' }] }),
     });
     check('POST /api/chat streams SSE', res.headers.get('content-type').includes('text/event-stream'));
-    let events = await readSse(res);
+    events = await readSse(res);
     const deltas = events.filter((e) => e.type === 'delta').map((e) => e.content).join('');
     check('chat streams text answer', deltas.includes('Hello from Arsvibe'), deltas.slice(0, 60));
 

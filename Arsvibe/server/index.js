@@ -11,7 +11,7 @@
 
 const path = require('path');
 const express = require('express');
-const { testConnection, listModels } = require('./llm');
+const { testConnection, listModels, probeChat } = require('./llm');
 const { runAgent } = require('./agent');
 
 const PORT = process.env.PORT || 3000;
@@ -48,14 +48,21 @@ app.get('/api/health', (req, res) => {
   res.json({ ok: true, name: 'Arsvibe', version: APP_VERSION, time: new Date().toISOString() });
 });
 
-/** Test connectivity + authentication + list models. */
+/** Test connectivity + authentication + list models + chat probe. */
 app.post('/api/test', async (req, res) => {
   const { baseUrl, apiKey } = readConfig(req);
   if (!apiKey) {
     return res.json({ ok: false, baseUrl, error: 'Missing API key. Paste your API key in Settings and try again.' });
   }
   const result = await testConnection({ baseUrl, apiKey });
-  res.json(result);
+  // Free providers sometimes list models but reject chat requests — probe
+  // with a minimal completion so the UI can show the real chat status.
+  let chat = null;
+  if (result.ok && result.models.length) {
+    chat = await probeChat({ baseUrl, apiKey, model: result.models[0].id });
+    if (!chat.ok) result.ok = false;
+  }
+  res.json({ ...result, chat });
 });
 
 /** Fetch the model list only. */
