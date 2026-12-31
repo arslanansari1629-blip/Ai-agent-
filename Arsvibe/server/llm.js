@@ -14,13 +14,39 @@
 const DEFAULT_BASE_URL = 'https://bansos.gratis/v1';
 const DEFAULT_MAX_TOKENS = 2048;
 
-// Timeouts (ms)
-const STREAM_TIMEOUT_MS = 60000;       // overall streaming attempt
-const FIRST_BYTE_TIMEOUT_MS = 20000;   // no data received within this → abort stream
-const REQUEST_TIMEOUT_MS = 120000;     // non-streaming completion
-const PROBE_TIMEOUT_MS = 20000;        // minimal chat probe used by /api/test
+// Timeouts (ms) — free relay providers can take 8–46s per response.
+const STREAM_TIMEOUT_MS = 180000;      // overall streaming attempt
+const FIRST_BYTE_TIMEOUT_MS = 90000;   // no data received within this → abort stream
+const REQUEST_TIMEOUT_MS = 180000;     // non-streaming completion
+const PROBE_TIMEOUT_MS = 90000;        // minimal chat probe used by /api/test
+const MODELS_TIMEOUT_MS = 45000;       // model list fetch
+const RETRY_DELAY_MS = 700;            // base backoff between retries
+const RETRY_MAX = 2;                   // retry attempts for transient errors
 
 const USER_AGENT = 'Arsvibe/1.0.0';
+
+/**
+ * Retry a fetch-like async fn on transient failures (network errors, 429,
+ * 5xx). Non-transient errors (401/403/404/400) pass through immediately.
+ * Errors carrying `status` (HTTP errors) are retried when 429/5xx.
+ */
+async function withRetry(fn, label) {
+  let lastErr;
+  for (let attempt = 0; attempt <= RETRY_MAX; attempt += 1) {
+    try {
+      return await fn();
+    } catch (err) {
+      lastErr = err;
+      const transient =
+        err.name === 'TimeoutError' ||
+        (err.status && (err.status === 429 || err.status >= 500)) ||
+        /network|ECONN|ETIMEDOUT|ENOTFOUND|fetch failed|socket|und_/i.test(err.message || '');
+      if (!transient || attempt === RETRY_MAX) break;
+      await new Promise((r) => setTimeout(r, RETRY_DELAY_MS * (attempt + 1)));
+    }
+  }
+  throw lastErr;
+}
 
 function normalizeBaseUrl(raw) {
   let base = String(raw || '').trim();
@@ -65,11 +91,11 @@ async function listModels({ baseUrl, apiKey }) {
   const base = normalizeBaseUrl(baseUrl);
   const start = Date.now();
   try {
-    const res = await fetch(`${base}/models`, {
+    const res = await withRetry(() => fetch(`${base}/models`, {
       method: 'GET',
       headers: apiHeaders(apiKey),
-      signal: AbortSignal.timeout(20000),
-    });
+      signal: AbortSignal.timeout(MODELS_TIMEOUT_MS),
+    }), 'models');
     const latencyMs = Date.now() - start;
     const text = await res.text();
     if (!res.ok) {
@@ -115,20 +141,38 @@ async function testConnection({ baseUrl, apiKey }) {
 /**
  * Minimal chat completion probe — used by /api/test to verify that the
  * provider actually answers chat requests (models loading does not guarantee
- * chat works on free providers).
+ * chat works on free providers). Tries the first listed model, then a small
+ * set of common model ids, so one flaky model doesn't fail the whole test.
  */
 async function probeChat({ baseUrl, apiKey, model }) {
-  try {
-    const result = await completeChat({
-      baseUrl,
-      apiKey,
-      body: { model, messages: [{ role: 'user', content: 'hi' }], max_tokens: 1 },
-      signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
-    });
-    return { ok: true, content: String(result.content || '').slice(0, 120) };
-  } catch (err) {
-    return { ok: false, error: err.message || String(err) };
+  const candidates = [];
+  if (model) candidates.push(model);
+  const common = [
+    'gpt-4o-mini', 'gpt-4o', 'gpt-3.5-turbo', 'deepseek-chat',
+    'claude-3-5-sonnet', 'llama-3.1-8b', 'qwen2.5-7b',
+  ];
+  for (const c of common) if (!candidates.includes(c)) candidates.push(c);
+
+  let lastError = '';
+  for (const candidate of candidates) {
+    try {
+      const result = await completeChat({
+        baseUrl,
+        apiKey,
+        body: { model: candidate, messages: [{ role: 'user', content: 'hi' }], max_tokens: 8 },
+        signal: AbortSignal.timeout(PROBE_TIMEOUT_MS),
+      });
+      const content = String(result.content || '').trim();
+      if (content || (result.toolCalls && result.toolCalls.length)) {
+        return { ok: true, content: content.slice(0, 120), model: candidate };
+      }
+    } catch (err) {
+      lastError = err.message || String(err);
+      // 401/403 on every candidate means the key itself is bad — stop early.
+      if (/401|403|auth/i.test(lastError)) break;
+    }
   }
+  return { ok: false, error: lastError || 'No chat response from any probe model.' };
 }
 
 function extractToolCalls(toolCalls) {
@@ -164,17 +208,21 @@ async function* streamChat({ baseUrl, apiKey, body, onUsage, signal }) {
   let firstByteSeen = false;
 
   try {
-    const res = await fetch(`${base}/chat/completions`, {
-      method: 'POST',
-      headers: apiHeaders(apiKey),
-      body: JSON.stringify(payload),
-      signal: ac.signal,
-    });
-
-    if (!res.ok) {
-      const text = await res.text();
-      throw new Error(describeHttpError(res.status, text));
-    }
+    const res = await withRetry(async () => {
+      const r = await fetch(`${base}/chat/completions`, {
+        method: 'POST',
+        headers: apiHeaders(apiKey),
+        body: JSON.stringify(payload),
+        signal: ac.signal,
+      });
+      if (!r.ok) {
+        const text = await r.text();
+        const err = new Error(describeHttpError(r.status, text));
+        err.status = r.status;
+        throw err;
+      }
+      return r;
+    }, 'streamChat');
 
     const contentType = res.headers.get('content-type') || '';
 
@@ -286,16 +334,28 @@ async function completeChat({ baseUrl, apiKey, body, signal }) {
   const payload = { ...body, stream: false };
   if (!payload.max_tokens) payload.max_tokens = DEFAULT_MAX_TOKENS;
 
-  const res = await fetch(`${base}/chat/completions`, {
-    method: 'POST',
-    headers: apiHeaders(apiKey),
-    body: JSON.stringify(payload),
-    signal: signal || AbortSignal.timeout(REQUEST_TIMEOUT_MS),
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(describeHttpError(res.status, text));
-  }
+  const res = await withRetry(async () => {
+    // Build a fresh timeout signal per attempt (an aborted timeout signal
+    // cannot be reused), combined with the caller's client-abort signal.
+    const timeoutSignal = AbortSignal.timeout(REQUEST_TIMEOUT_MS);
+    const combined = signal && !signal.aborted
+      ? AbortSignal.any([signal, timeoutSignal])
+      : timeoutSignal;
+    const r = await fetch(`${base}/chat/completions`, {
+      method: 'POST',
+      headers: apiHeaders(apiKey),
+      body: JSON.stringify(payload),
+      signal: combined,
+    });
+    if (!r.ok) {
+      const text = await r.text();
+      const err = new Error(describeHttpError(r.status, text));
+      err.status = r.status;
+      throw err;
+    }
+    return r;
+  }, 'completeChat');
+
   const data = await res.json();
   if (data.error) throw new Error(describeHttpError(200, JSON.stringify(data.error)));
   const choice = data.choices?.[0]?.message || {};

@@ -11,7 +11,7 @@
   const DEFAULTS = {
     baseUrl: DEFAULT_BASE_URL,
     apiKey: '',
-    model: 'Arsvibe',
+    model: 'deepseek-v4.1-flash',
     temperature: 0.7,
     maxTokens: 2048,
     toolsEnabled: false,

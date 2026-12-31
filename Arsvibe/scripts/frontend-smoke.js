@@ -98,7 +98,7 @@ async function main() {
 
   const s = window.Store.getState();
   check('default base URL is bansos.gratis/v1', s.baseUrl === 'https://bansos.gratis/v1', s.baseUrl);
-  check('default model is Arsvibe', s.model === 'Arsvibe', s.model);
+  check('default model is a real provider model', s.model === 'deepseek-v4.1-flash', s.model);
   check('presets defined', window.Store.PRESETS.length === 6);
   check('memory enabled by default', s.memoryEnabled === true);
   check('identity: system prompt credits Editz900s',
