@@ -361,6 +361,357 @@ function toolListWebsites() {
   ].join('\n');
 }
 
+// ---------------------------------------------------------------------------
+// Weather — wttr.in (no API key required).
+// ---------------------------------------------------------------------------
+async function toolGetWeather(args) {
+  const location = String(args.location || args.city || '').trim();
+  if (!location) throw new Error('location is required');
+  return withRetry(async () => {
+    const res = await fetch(`https://wttr.in/${encodeURIComponent(location)}?format=j1`, {
+      headers: { 'User-Agent': 'Arsvibe/1.0.0' },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) throw new Error(`Weather service returned HTTP ${res.status}`);
+    const data = await res.json();
+    const cur = data.current_condition && data.current_condition[0];
+    if (!cur) return `No weather data available for "${location}".`;
+    const desc = cur.weatherDesc && cur.weatherDesc[0] ? cur.weatherDesc[0].value : 'Unknown';
+    const lines = [
+      `Weather in ${location}:`,
+      `- Conditions: ${desc}`,
+      `- Temperature: ${cur.temp_C}°C / ${cur.temp_F}°F`,
+      `- Feels like: ${cur.FeelsLikeC}°C / ${cur.FeelsLikeF}°F`,
+      `- Humidity: ${cur.humidity}%`,
+      `- Wind: ${cur.windspeedKmph} km/h (${cur.winddir16Point})`,
+      `- Visibility: ${cur.visibility} km`,
+      `- Pressure: ${cur.pressure} hPa`,
+    ];
+    if (data.nearest_area && data.nearest_area[0]) {
+      lines.push(`- Area: ${data.nearest_area[0].areaName[0].value}, ${data.nearest_area[0].region[0].value}`);
+    }
+    return lines.join('\n');
+  }, 'Weather');
+}
+
+// ---------------------------------------------------------------------------
+// Unit conversion — pure math, no network.
+// ---------------------------------------------------------------------------
+const UNIT_TABLES = {
+  length: {
+    base: 'm',
+    units: {
+      mm: 0.001, cm: 0.01, m: 1, km: 1000,
+      in: 0.0254, ft: 0.3048, yd: 0.9144, mi: 1609.344,
+    },
+  },
+  mass: {
+    base: 'g',
+    units: {
+      mg: 0.001, g: 1, kg: 1000, t: 1e6,
+      oz: 28.3495, lb: 453.592,
+    },
+  },
+  volume: {
+    base: 'l',
+    units: {
+      ml: 0.001, l: 1, gal: 3.78541, pt: 0.473176, cup: 0.236588,
+      'fl oz': 0.0295735,
+    },
+  },
+  temperature: { base: 'c', special: true },
+};
+
+function toolConvertUnits(args) {
+  const value = Number(args.value);
+  const from = String(args.from || '').trim().toLowerCase();
+  const to = String(args.to || '').trim().toLowerCase();
+  if (!isFinite(value)) throw new Error('value must be a number');
+  if (!from || !to) throw new Error('from and to are required');
+
+  // Temperature has special conversion logic.
+  if (['c', 'f', 'k'].includes(from) && ['c', 'f', 'k'].includes(to)) {
+    let c;
+    if (from === 'c') c = value;
+    else if (from === 'f') c = (value - 32) * (5 / 9);
+    else c = value - 273.15;
+    let out;
+    if (to === 'c') out = c;
+    else if (to === 'f') out = c * (9 / 5) + 32;
+    else out = c + 273.15;
+    return `${value} ${from.toUpperCase()} = ${out.toFixed(4)} ${to.toUpperCase()}`;
+  }
+
+  // Find which category both units belong to.
+  let category = null;
+  for (const [cat, table] of Object.entries(UNIT_TABLES)) {
+    if (cat === 'temperature') continue;
+    if (table.units[from] !== undefined && table.units[to] !== undefined) {
+      category = cat;
+      break;
+    }
+  }
+  if (!category) {
+    throw new Error(`Cannot convert "${from}" to "${to}" — unsupported or mismatched units`);
+  }
+  const table = UNIT_TABLES[category];
+  const result = (value * table.units[from]) / table.units[to];
+  return `${value} ${from} = ${result.toFixed(6)} ${to} (${category})`;
+}
+
+// ---------------------------------------------------------------------------
+// Text analysis — word/char/sentence stats + reading time.
+// ---------------------------------------------------------------------------
+function toolTextStats(args) {
+  const text = String(args.text || '');
+  if (!text.trim()) throw new Error('text is required');
+  const words = text.trim().split(/\s+/);
+  const sentences = text.split(/[.!?]+/).filter((s) => s.trim());
+  const paragraphs = text.split(/\n+/).filter((p) => p.trim());
+  const chars = text.length;
+  const charsNoSpaces = text.replace(/\s/g, '').length;
+  const readingTimeMin = words.length / 200; // average 200 wpm
+  const lines = [
+    `Text statistics:`,
+    `- Characters: ${chars} (${charsNoSpaces} without spaces)`,
+    `- Words: ${words.length}`,
+    `- Sentences: ${sentences.length}`,
+    `- Paragraphs: ${paragraphs.length}`,
+    `- Reading time: ~${readingTimeMin.toFixed(1)} min (at 200 wpm)`,
+  ];
+  return lines.join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Sentiment analysis — lightweight lexicon-based scoring.
+// ---------------------------------------------------------------------------
+const POSITIVE_WORDS = new Set([
+  'good', 'great', 'excellent', 'amazing', 'wonderful', 'fantastic', 'love',
+  'like', 'happy', 'joy', 'positive', 'best', 'awesome', 'beautiful',
+  'perfect', 'brilliant', 'outstanding', 'delight', 'pleased', 'success',
+]);
+const NEGATIVE_WORDS = new Set([
+  'bad', 'terrible', 'awful', 'hate', 'dislike', 'sad', 'angry', 'worst',
+  'poor', 'negative', 'fail', 'failure', 'problem', 'issue', 'broken',
+  'disappointing', 'horrible', 'ugly', 'wrong', 'pain',
+]);
+
+function toolSentiment(args) {
+  const text = String(args.text || '');
+  if (!text.trim()) throw new Error('text is required');
+  const words = text.toLowerCase().match(/[a-z']+/g) || [];
+  let pos = 0;
+  let neg = 0;
+  for (const w of words) {
+    if (POSITIVE_WORDS.has(w)) pos += 1;
+    if (NEGATIVE_WORDS.has(w)) neg += 1;
+  }
+  const total = pos + neg;
+  let label;
+  let score;
+  if (total === 0) {
+    label = 'neutral';
+    score = 0;
+  } else {
+    score = (pos - neg) / total; // -1 to 1
+    label = score > 0.2 ? 'positive' : score < -0.2 ? 'negative' : 'neutral';
+  }
+  return [
+    `Sentiment analysis:`,
+    `- Label: ${label}`,
+    `- Score: ${score.toFixed(3)} (-1 = very negative, +1 = very positive)`,
+    `- Positive words: ${pos}`,
+    `- Negative words: ${neg}`,
+  ].join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Date calculator — add/subtract, diff, day-of-week.
+// ---------------------------------------------------------------------------
+function toolDateCalculator(args) {
+  const action = String(args.action || '').trim().toLowerCase();
+  if (!action) throw new Error('action is required (add, subtract, diff, dayofweek)');
+
+  if (action === 'add' || action === 'subtract') {
+    const dateStr = String(args.date || '').trim();
+    const days = Number(args.days);
+    if (!dateStr || !isFinite(days)) throw new Error('date and days are required');
+    const d = new Date(dateStr);
+    if (isNaN(d.getTime())) throw new Error(`Invalid date: "${dateStr}"`);
+    d.setDate(d.getDate() + (action === 'add' ? days : -days));
+    return `${action === 'add' ? 'Adding' : 'Subtracting'} ${days} day(s) from ${dateStr}:\n${d.toISOString().slice(0, 10)} (${d.toLocaleDateString('en-US', { weekday: 'long' })})`;
+  }
+
+  if (action === 'diff') {
+    const d1 = new Date(String(args.date1 || '').trim());
+    const d2 = new Date(String(args.date2 || '').trim());
+    if (isNaN(d1.getTime()) || isNaN(d2.getTime())) throw new Error('date1 and date2 are required and must be valid');
+    const ms = Math.abs(d2.getTime() - d1.getTime());
+    const days = Math.round(ms / 86400000);
+    return `Difference between dates:\n- ${d1.toISOString().slice(0, 10)} and ${d2.toISOString().slice(0, 10)}\n- ${days} day(s)`;
+  }
+
+  if (action === 'dayofweek') {
+    const d = new Date(String(args.date || '').trim());
+    if (isNaN(d.getTime())) throw new Error(`Invalid date: "${args.date}"`);
+    return `${d.toISOString().slice(0, 10)} is a ${d.toLocaleDateString('en-US', { weekday: 'long' })}`;
+  }
+
+  throw new Error(`Unknown action "${action}". Use add, subtract, diff, or dayofweek.`);
+}
+
+// ---------------------------------------------------------------------------
+// JSON formatter / validator.
+// ---------------------------------------------------------------------------
+function toolJsonFormat(args) {
+  const input = String(args.text || args.json || '');
+  if (!input.trim()) throw new Error('text is required');
+  const mode = String(args.mode || 'pretty').trim().toLowerCase();
+  try {
+    const parsed = JSON.parse(input);
+    if (mode === 'minify' || mode === 'compact') {
+      return JSON.stringify(parsed);
+    }
+    return JSON.stringify(parsed, null, 2);
+  } catch (err) {
+    throw new Error(`Invalid JSON: ${err.message}`);
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Password generator — crypto.getRandomValues (Web Crypto, Worker-safe).
+// ---------------------------------------------------------------------------
+function toolPasswordGenerator(args) {
+  const length = Math.min(128, Math.max(4, Number(args.length) || 16));
+  const noUpper = args.no_upper === true || args.noUpper === true;
+  const noLower = args.no_lower === true || args.noLower === true;
+  const noDigits = args.no_digits === true || args.noDigits === true;
+  const noSymbols = args.no_symbols === true || args.noSymbols === true;
+
+  const sets = {
+    upper: 'ABCDEFGHJKLMNPQRSTUVWXYZ',
+    lower: 'abcdefghijkmnopqrstuvwxyz',
+    digits: '23456789',
+    symbols: '!@#$%^&*()-_=+[]{}',
+  };
+  const active = [];
+  if (!noUpper) active.push(sets.upper);
+  if (!noLower) active.push(sets.lower);
+  if (!noDigits) active.push(sets.digits);
+  if (!noSymbols) active.push(sets.symbols);
+  if (!active.length) throw new Error('At least one character set must be enabled');
+
+  const all = active.join('');
+  const arr = new Uint32Array(length);
+  crypto.getRandomValues(arr);
+  let out = '';
+  for (let i = 0; i < length; i += 1) {
+    out += all[arr[i] % all.length];
+  }
+  return `Generated password (${length} chars):\n${out}`;
+}
+
+// ---------------------------------------------------------------------------
+// Color converter — hex / rgb / hsl.
+// ---------------------------------------------------------------------------
+function toolColorConvert(args) {
+  const input = String(args.color || '').trim();
+  const target = String(args.target || '').trim().toLowerCase();
+  if (!input) throw new Error('color is required');
+  if (!['hex', 'rgb', 'hsl'].includes(target)) throw new Error('target must be hex, rgb, or hsl');
+
+  // Parse input (hex or rgb).
+  let r; let g; let b;
+  const hexMatch = input.match(/^#?([0-9a-f]{6})$/i);
+  const shortHex = input.match(/^#?([0-9a-f]{3})$/i);
+  if (hexMatch) {
+    const h = hexMatch[1];
+    r = parseInt(h.slice(0, 2), 16);
+    g = parseInt(h.slice(2, 4), 16);
+    b = parseInt(h.slice(4, 6), 16);
+  } else if (shortHex) {
+    const h = shortHex[1];
+    r = parseInt(h[0] + h[0], 16);
+    g = parseInt(h[1] + h[1], 16);
+    b = parseInt(h[2] + h[2], 16);
+  } else {
+    const rgbMatch = input.match(/rgba?\((\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i);
+    if (!rgbMatch) throw new Error(`Cannot parse color: "${input}". Use hex (#rrggbb) or rgb(r,g,b).`);
+    r = Number(rgbMatch[1]); g = Number(rgbMatch[2]); b = Number(rgbMatch[3]);
+  }
+
+  const toHex = () => `#${[r, g, b].map((x) => x.toString(16).padStart(2, '0')).join('')}`;
+  const toRgb = () => `rgb(${r}, ${g}, ${b})`;
+  const max = Math.max(r, g, b) / 255;
+  const min = Math.min(r, g, b) / 255;
+  const l = (max + min) / 2;
+  let h2; let s;
+  if (max === min) {
+    h2 = 0; s = 0;
+  } else {
+    const d = max - min;
+    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+    if (max === r / 255) h2 = ((g / 255 - b / 255) / d) % 6;
+    else if (max === g / 255) h2 = (b / 255 - r / 255) / d + 2;
+    else h2 = (r / 255 - g / 255) / d + 4;
+    h2 *= 60;
+    if (h2 < 0) h2 += 360;
+  }
+  const toHsl = () => `hsl(${Math.round(h2)}, ${Math.round(s * 100)}%, ${Math.round(l * 100)}%)`;
+
+  if (target === 'hex') return toHex();
+  if (target === 'rgb') return toRgb();
+  return toHsl();
+}
+
+// ---------------------------------------------------------------------------
+// Base converter — binary / octal / decimal / hex.
+// ---------------------------------------------------------------------------
+function toolBaseConvert(args) {
+  const value = String(args.value || '').trim();
+  const fromBase = Number(args.from_base) || 10;
+  const toBase = Number(args.to_base) || 2;
+  if (!value) throw new Error('value is required');
+  if (![2, 8, 10, 16].includes(fromBase) || ![2, 8, 10, 16].includes(toBase)) {
+    throw new Error('from_base and to_base must be 2, 8, 10, or 16');
+  }
+  const decimal = parseInt(value, fromBase);
+  if (isNaN(decimal)) throw new Error(`Invalid number "${value}" for base ${fromBase}`);
+  return `${value} (base ${fromBase}) = ${decimal.toString(toBase)} (base ${toBase})`;
+}
+
+// ---------------------------------------------------------------------------
+// Loan / mortgage calculator.
+// ---------------------------------------------------------------------------
+function toolLoanCalculator(args) {
+  const principal = Number(args.principal);
+  const annualRate = Number(args.annual_rate);
+  const years = Number(args.years);
+  if (!isFinite(principal) || principal <= 0) throw new Error('principal must be a positive number');
+  if (!isFinite(annualRate) || annualRate < 0) throw new Error('annual_rate must be a non-negative number');
+  if (!isFinite(years) || years <= 0) throw new Error('years must be a positive number');
+
+  const r = annualRate / 100 / 12;
+  const n = years * 12;
+  let monthly;
+  if (r === 0) {
+    monthly = principal / n;
+  } else {
+    monthly = (principal * r * Math.pow(1 + r, n)) / (Math.pow(1 + r, n) - 1);
+  }
+  const totalPaid = monthly * n;
+  const totalInterest = totalPaid - principal;
+  return [
+    `Loan calculator:`,
+    `- Principal: ${principal.toLocaleString()}`,
+    `- Annual rate: ${annualRate}%`,
+    `- Term: ${years} year(s) (${n} months)`,
+    `- Monthly payment: ${monthly.toFixed(2)}`,
+    `- Total paid: ${totalPaid.toFixed(2)}`,
+    `- Total interest: ${totalInterest.toFixed(2)}`,
+  ].join('\n');
+}
+
 const TOOL_DEFINITIONS = [
   {
     type: 'function',
@@ -487,6 +838,171 @@ const TOOL_DEFINITIONS = [
       },
     },
   },
+  {
+    type: 'function',
+    function: {
+      name: 'get_weather',
+      description:
+        'Get current weather conditions for a location. Returns temperature, conditions, humidity, wind and more. Use for any weather-related question.',
+      parameters: {
+        type: 'object',
+        properties: {
+          location: { type: 'string', description: 'City or place name, e.g. "Lucknow" or "New York"' },
+        },
+        required: ['location'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'convert_units',
+      description:
+        'Convert a value between units of the same category (length, mass, volume, temperature). Supports mm, cm, m, km, in, ft, yd, mi, mg, g, kg, t, oz, lb, ml, l, gal, pt, cup, fl oz, and C/F/K.',
+      parameters: {
+        type: 'object',
+        properties: {
+          value: { type: 'number', description: 'The numeric value to convert' },
+          from: { type: 'string', description: 'Source unit, e.g. "km" or "c"' },
+          to: { type: 'string', description: 'Target unit, e.g. "mi" or "f"' },
+        },
+        required: ['value', 'from', 'to'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'text_stats',
+      description:
+        'Analyze a piece of text and report character count, word count, sentence count, paragraph count and estimated reading time.',
+      parameters: {
+        type: 'object',
+        properties: {
+          text: { type: 'string', description: 'The text to analyze' },
+        },
+        required: ['text'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'sentiment_analysis',
+      description:
+        'Analyze the sentiment of a piece of text and return a label (positive/neutral/negative) with a score and word counts.',
+      parameters: {
+        type: 'object',
+        properties: {
+          text: { type: 'string', description: 'The text to analyze' },
+        },
+        required: ['text'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'date_calculator',
+      description:
+        'Perform date calculations: add or subtract days from a date, find the difference between two dates, or find the day of the week for a date.',
+      parameters: {
+        type: 'object',
+        properties: {
+          action: { type: 'string', enum: ['add', 'subtract', 'diff', 'dayofweek'], description: 'Which calculation to perform' },
+          date: { type: 'string', description: 'A date (YYYY-MM-DD)' },
+          days: { type: 'number', description: 'Days to add or subtract (for add/subtract)' },
+          date1: { type: 'string', description: 'First date (for diff)' },
+          date2: { type: 'string', description: 'Second date (for diff)' },
+        },
+        required: ['action'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'json_format',
+      description:
+        'Validate and format a JSON string. Returns pretty-printed JSON by default, or minified JSON when mode is "minify". Throws an error if the JSON is invalid.',
+      parameters: {
+        type: 'object',
+        properties: {
+          text: { type: 'string', description: 'The JSON string to format' },
+          mode: { type: 'string', enum: ['pretty', 'minify'], description: 'Output mode (default: pretty)' },
+        },
+        required: ['text'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'password_generator',
+      description:
+        'Generate a strong random password using cryptographically secure random bytes. Optionally exclude character sets.',
+      parameters: {
+        type: 'object',
+        properties: {
+          length: { type: 'number', description: 'Password length (default 16, max 128)' },
+          no_upper: { type: 'boolean', description: 'Exclude uppercase letters' },
+          no_lower: { type: 'boolean', description: 'Exclude lowercase letters' },
+          no_digits: { type: 'boolean', description: 'Exclude digits' },
+          no_symbols: { type: 'boolean', description: 'Exclude symbols' },
+        },
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'color_convert',
+      description:
+        'Convert a color between hex, RGB and HSL formats. Input can be hex (#rrggbb or #rgb) or rgb(r,g,b).',
+      parameters: {
+        type: 'object',
+        properties: {
+          color: { type: 'string', description: 'The color value, e.g. "#7c5cff" or "rgb(124,92,255)"' },
+          target: { type: 'string', enum: ['hex', 'rgb', 'hsl'], description: 'Target format' },
+        },
+        required: ['color', 'target'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'base_convert',
+      description:
+        'Convert a number between binary, octal, decimal and hexadecimal bases.',
+      parameters: {
+        type: 'object',
+        properties: {
+          value: { type: 'string', description: 'The number value to convert' },
+          from_base: { type: 'number', description: 'Source base (2, 8, 10, or 16)' },
+          to_base: { type: 'number', description: 'Target base (2, 8, 10, or 16)' },
+        },
+        required: ['value', 'from_base', 'to_base'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'loan_calculator',
+      description:
+        'Calculate monthly payments, total interest and total cost for a loan or mortgage given the principal, annual interest rate and term in years.',
+      parameters: {
+        type: 'object',
+        properties: {
+          principal: { type: 'number', description: 'Loan amount' },
+          annual_rate: { type: 'number', description: 'Annual interest rate in percent' },
+          years: { type: 'number', description: 'Loan term in years' },
+        },
+        required: ['principal', 'annual_rate', 'years'],
+      },
+    },
+  },
 ];
 
 const TOOL_IMPLEMENTATIONS = {
@@ -498,6 +1014,16 @@ const TOOL_IMPLEMENTATIONS = {
   edit_website: toolEditWebsite,
   list_websites: toolListWebsites,
   memory: toolMemory,
+  get_weather: toolGetWeather,
+  convert_units: toolConvertUnits,
+  text_stats: toolTextStats,
+  sentiment_analysis: toolSentiment,
+  date_calculator: toolDateCalculator,
+  json_format: toolJsonFormat,
+  password_generator: toolPasswordGenerator,
+  color_convert: toolColorConvert,
+  base_convert: toolBaseConvert,
+  loan_calculator: toolLoanCalculator,
 };
 
 async function executeTool(name, argsJson) {

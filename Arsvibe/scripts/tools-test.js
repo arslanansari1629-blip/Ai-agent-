@@ -49,8 +49,8 @@ global.fetch = async (url, init) => {
 async function main() {
   // --- tool definitions ----------------------------------------------------
   const names = TOOL_DEFINITIONS.map((t) => t.function.name);
-  check('tool definitions include all 8 tools',
-    names.length === 8 && ['calculator', 'get_current_datetime', 'web_search', 'fetch_url', 'build_website', 'edit_website', 'list_websites', 'memory']
+  check('tool definitions include all 18 tools',
+    names.length === 18 && ['calculator', 'get_current_datetime', 'web_search', 'fetch_url', 'build_website', 'edit_website', 'list_websites', 'memory', 'get_weather', 'convert_units', 'text_stats', 'sentiment_analysis', 'date_calculator', 'json_format', 'password_generator', 'color_convert', 'base_convert', 'loan_calculator']
       .every((n) => names.includes(n)),
     names.join(', '));
 
@@ -143,6 +143,40 @@ async function main() {
   if (siteId) deleteSite(siteId);
   const afterDelete = await executeTool('list_websites', '{}');
   check('site cleanup (delete)', !afterDelete.includes(siteId), afterDelete.slice(0, 60));
+
+  // --- new advanced tools ---------------------------------------------------
+  const unitConv = await executeTool('convert_units', JSON.stringify({ value: 10, from: 'km', to: 'mi' }));
+  check('convert_units length', unitConv.includes('6.213712') && unitConv.includes('mi'), unitConv);
+
+  const tempConv = await executeTool('convert_units', JSON.stringify({ value: 100, from: 'c', to: 'f' }));
+  check('convert_units temperature', tempConv.includes('212'), tempConv);
+
+  const stats = await executeTool('text_stats', JSON.stringify({ text: 'Hello world. This is a test.' }));
+  check('text_stats reports word count', stats.includes('Words: 6'), stats.slice(0, 60));
+
+  const sentiment = await executeTool('sentiment_analysis', JSON.stringify({ text: 'I love this, it is great and wonderful' }));
+  check('sentiment_analysis detects positive', sentiment.includes('positive'), sentiment.slice(0, 60));
+
+  const dateCalc = await executeTool('date_calculator', JSON.stringify({ action: 'add', date: '2026-12-31', days: 7 }));
+  check('date_calculator adds days', dateCalc.includes('2027-01-07'), dateCalc.slice(0, 60));
+
+  const jsonFmt = await executeTool('json_format', JSON.stringify({ text: '{"a":1,"b":2}' }));
+  check('json_format pretty prints', jsonFmt.includes('"a": 1'), jsonFmt.slice(0, 60));
+
+  const jsonBad = await executeTool('json_format', JSON.stringify({ text: 'not json' }));
+  check('json_format rejects invalid', jsonBad.startsWith('Tool error:'), jsonBad);
+
+  const pwd = await executeTool('password_generator', JSON.stringify({ length: 12 }));
+  check('password_generator produces 12 chars', /Generated password \(12 chars\):\n.{12}$/.test(pwd), pwd.slice(0, 50));
+
+  const color = await executeTool('color_convert', JSON.stringify({ color: '#7c5cff', target: 'rgb' }));
+  check('color_convert hex to rgb', color.includes('rgb(124, 92, 255)'), color);
+
+  const base = await executeTool('base_convert', JSON.stringify({ value: '255', from_base: 10, to_base: 16 }));
+  check('base_convert decimal to hex', base.includes('ff'), base);
+
+  const loan = await executeTool('loan_calculator', JSON.stringify({ principal: 200000, annual_rate: 7, years: 30 }));
+  check('loan_calculator computes payment', loan.includes('Monthly payment'), loan.slice(0, 60));
 
   console.log(failures === 0 ? '\nAll tool tests passed ✓' : `\n${failures} test(s) FAILED ✗`);
   process.exit(failures === 0 ? 0 : 1);
