@@ -1,0 +1,8 @@
+node_modules/
+*.log
+.DS_Store
+npm-debug.log*
+.env
+
+# Agent-generated websites (built by the build_website tool)
+Arsvibe/sites/
