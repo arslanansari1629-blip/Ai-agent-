@@ -18,9 +18,15 @@ function check(name, ok, detail) {
 // Mock global fetch for network-backed tools
 // ---------------------------------------------------------------------------
 const fetchCalls = [];
+let retryAttempt = 0;
 global.fetch = async (url, init) => {
   fetchCalls.push({ url: String(url), init });
   if (String(url).includes('api.duckduckgo.com')) {
+    // Retry test: first call fails with 429, second succeeds.
+    if (String(url).includes('retry-test') && retryAttempt === 0) {
+      retryAttempt += 1;
+      return new Response('{"error":"rate limited"}', { status: 429, headers: { 'Content-Type': 'application/json' } });
+    }
     return new Response(JSON.stringify({
       AbstractText: 'Arsvibe is an advanced AI agent platform.',
       AbstractURL: 'https://example.com/arsvibe',
@@ -102,6 +108,10 @@ async function main() {
   check('unknown tool returns message', unknown.includes('Unknown tool'), unknown);
   const badJson = await executeTool('calculator', '{not json');
   check('bad tool args handled gracefully', badJson.startsWith('Tool error:'), badJson);
+
+  // --- retry on transient failure -----------------------------------------
+  const retried = await executeTool('web_search', JSON.stringify({ query: 'retry-test' }));
+  check('web_search retries on 429 and succeeds', retried.includes('Abstract'), retried.slice(0, 50));
 
   console.log(failures === 0 ? '\nAll tool tests passed ✓' : `\n${failures} test(s) FAILED ✗`);
   process.exit(failures === 0 ? 0 : 1);

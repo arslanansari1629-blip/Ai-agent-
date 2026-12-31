@@ -92,6 +92,8 @@ async function main() {
   check('default model is Arsvibe', s.model === 'Arsvibe', s.model);
   check('presets defined', window.Store.PRESETS.length === 6);
   check('memory enabled by default', s.memoryEnabled === true);
+  check('identity: system prompt credits Editz900s',
+    s.systemPrompt.includes('Editz900s') && s.systemPrompt.includes('built you'), '');
   check('agent prompt defined', typeof window.Store.AGENT_SYSTEM_PROMPT === 'string' && window.Store.AGENT_SYSTEM_PROMPT.length > 20);
   check('filteredModels helper exists', typeof window.Store.filteredModels === 'function');
 
@@ -110,6 +112,27 @@ async function main() {
   check('code block rendered', assistantBubble && assistantBubble.querySelector('.code-block pre code') !== null);
   check('code language label rendered', assistantBubble && assistantBubble.querySelector('.code-lang').textContent === 'python');
   check('copy-code button rendered', assistantBubble && assistantBubble.querySelector('.copy-code') !== null);
+
+  // history compaction: a long conversation is summarized and recent
+  // messages are kept
+  const longConv = window.Store.newConversation();
+  for (let i = 0; i < 30; i++) {
+    window.Store.addMessage(longConv.id, { role: 'user', content: `Question number ${i} about topic ${i}` });
+    window.Store.addMessage(longConv.id, { role: 'assistant', content: `Answer number ${i} with details.` });
+  }
+  window.Store.update({ activeConvId: longConv.id });
+  const built = window.Chat.buildMessages();
+  check('long conversation is compacted',
+    built.out.length === 20 && built.system.includes('Summary of earlier conversation'),
+    `${built.out.length} messages kept`);
+  check('compact summary quotes earlier turns', built.system.includes('Question number 0'), '');
+
+  // edit button on user messages
+  window.Store.update({ activeConvId: conv.id });
+  window.Chat.renderAll();
+  await wait(50);
+  const editBtn = window.document.querySelector('.msg-row.user .msg-meta button');
+  check('edit button rendered on user message', editBtn !== null && /Edit/.test(editBtn.textContent), editBtn ? editBtn.textContent.trim() : 'none');
 
   // settings modal
   window.Settings.open();

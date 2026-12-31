@@ -208,6 +208,27 @@ function toolMemory(args) {
 }
 
 // ---------------------------------------------------------------------------
+// Retry helper for network-backed tools — one retry with a short delay on
+// transient failures (network errors, 429, 5xx).
+// ---------------------------------------------------------------------------
+async function withRetry(fn, label = 'request') {
+  try {
+    return await fn();
+  } catch (err) {
+    const transient = err.name === 'TimeoutError'
+      || /HTTP (429|5\d\d)/.test(err.message)
+      || /ECONN|network|fetch failed/i.test(err.message || '');
+    if (!transient) throw err;
+    await new Promise((r) => setTimeout(r, 400));
+    try {
+      return await fn();
+    } catch (err2) {
+      throw new Error(`${label} failed after retry: ${err2.message}`);
+    }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Web search — DuckDuckGo Instant Answer API (no key required).
 // ---------------------------------------------------------------------------
 const DDG_API = 'https://api.duckduckgo.com/';
@@ -217,30 +238,32 @@ async function toolWebSearch(args) {
   if (!query) throw new Error('query is required');
 
   const url = `${DDG_API}?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`;
-  const res = await fetch(url, {
-    headers: { 'User-Agent': 'Arsvibe/1.0.0' },
-    signal: AbortSignal.timeout(15000),
-  });
-  if (!res.ok) throw new Error(`Search provider returned HTTP ${res.status}`);
+  return withRetry(async () => {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'Arsvibe/1.0.0' },
+      signal: AbortSignal.timeout(15000),
+    });
+    if (!res.ok) throw new Error(`Search provider returned HTTP ${res.status}`);
 
-  const data = await res.json();
-  const lines = [];
-  if (data.AbstractText) {
-    lines.push(`Abstract: ${data.AbstractText}`);
-    if (data.AbstractURL) lines.push(`Source: ${data.AbstractURL}`);
-  }
-  const topics = (data.RelatedTopics || []).filter((t) => t && t.Text);
-  if (topics.length) {
-    lines.push('Top results:');
-    for (const t of topics.slice(0, 5)) {
-      const first = String(t.Text).split(' - ')[0].slice(0, 200);
-      lines.push(`- ${first}`);
+    const data = await res.json();
+    const lines = [];
+    if (data.AbstractText) {
+      lines.push(`Abstract: ${data.AbstractText}`);
+      if (data.AbstractURL) lines.push(`Source: ${data.AbstractURL}`);
     }
-  }
-  if (!lines.length) {
-    return `No instant-answer results for "${query}". Try rephrasing or use fetch_url to browse a specific page.`;
-  }
-  return lines.join('\n');
+    const topics = (data.RelatedTopics || []).filter((t) => t && t.Text);
+    if (topics.length) {
+      lines.push('Top results:');
+      for (const t of topics.slice(0, 5)) {
+        const first = String(t.Text).split(' - ')[0].slice(0, 200);
+        lines.push(`- ${first}`);
+      }
+    }
+    if (!lines.length) {
+      return `No instant-answer results for "${query}". Try rephrasing or use fetch_url to browse a specific page.`;
+    }
+    return lines.join('\n');
+  }, 'Web search');
 }
 
 // ---------------------------------------------------------------------------
@@ -251,36 +274,38 @@ async function toolFetchUrl(args) {
   if (!url) throw new Error('url is required');
   if (!/^https?:\/\//i.test(url)) throw new Error('url must start with http:// or https://');
 
-  const res = await fetch(url, {
-    headers: { 'User-Agent': 'Arsvibe/1.0.0' },
-    redirect: 'follow',
-    signal: AbortSignal.timeout(20000),
-  });
-  if (!res.ok) throw new Error(`Page returned HTTP ${res.status}`);
+  return withRetry(async () => {
+    const res = await fetch(url, {
+      headers: { 'User-Agent': 'Arsvibe/1.0.0' },
+      redirect: 'follow',
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!res.ok) throw new Error(`Page returned HTTP ${res.status}`);
 
-  const contentType = res.headers.get('content-type') || '';
-  const raw = await res.text();
+    const contentType = res.headers.get('content-type') || '';
+    const raw = await res.text();
 
-  let text = raw;
-  if (contentType.includes('html') || raw.trimStart().startsWith('<')) {
-    // Strip scripts/styles/tags and collapse whitespace.
-    text = raw
-      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
-      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
-      .replace(/<[^>]+>/g, ' ')
-      .replace(/&nbsp;/gi, ' ')
-      .replace(/&amp;/gi, '&')
-      .replace(/&lt;/gi, '<')
-      .replace(/&gt;/gi, '>')
-      .replace(/&quot;/gi, '"')
-      .replace(/&#39;|&apos;/gi, "'")
-      .replace(/\s+/g, ' ')
-      .trim();
-  }
-  const max = 6000;
-  if (text.length > max) text = `${text.slice(0, max)}\n… [truncated]`;
-  if (!text) return 'The page returned no readable content.';
-  return `Content of ${url}:\n${text}`;
+    let text = raw;
+    if (contentType.includes('html') || raw.trimStart().startsWith('<')) {
+      // Strip scripts/styles/tags and collapse whitespace.
+      text = raw
+        .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+        .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;/gi, ' ')
+        .replace(/&amp;/gi, '&')
+        .replace(/&lt;/gi, '<')
+        .replace(/&gt;/gi, '>')
+        .replace(/&quot;/gi, '"')
+        .replace(/&#39;|&apos;/gi, "'")
+        .replace(/\s+/g, ' ')
+        .trim();
+    }
+    const max = 6000;
+    if (text.length > max) text = `${text.slice(0, max)}\n… [truncated]`;
+    if (!text) return 'The page returned no readable content.';
+    return `Content of ${url}:\n${text}`;
+  }, 'Page fetch');
 }
 
 const TOOL_DEFINITIONS = [

@@ -105,21 +105,21 @@
           <h1>How can I help you today?</h1>
           <p class="welcome-sub">Chat with a reasoning AI agent that plans, uses tools, and browses the web — all from one workspace.</p>
           <div class="welcome-hints">
-            <button class="welcome-hint" data-prompt="Explain how large language models work, in simple terms.">
-              <span class="hint-emoji">💬</span>
-              <span>Explain how LLMs work</span>
+            <button class="welcome-hint" data-prompt="Search the web for the latest developments in AI and summarize the top 3 points.">
+              <span class="hint-emoji">🔍</span>
+              <span>Search the web for me</span>
             </button>
-            <button class="welcome-hint" data-prompt="Write a Python function that checks whether a string is a palindrome, with tests.">
-              <span class="hint-emoji">🐍</span>
-              <span>Write a Python function</span>
+            <button class="welcome-hint" data-prompt="Calculate the compound interest on $10,000 at 7% over 10 years — show the math.">
+              <span class="hint-emoji">🧮</span>
+              <span>Run a calculation</span>
             </button>
-            <button class="welcome-hint" data-prompt="Draft a short, engaging product announcement for a new productivity app.">
-              <span class="hint-emoji">✍️</span>
-              <span>Draft a product announcement</span>
+            <button class="welcome-hint" data-prompt="Who built you?">
+              <span class="hint-emoji">👤</span>
+              <span>Ask who built you</span>
             </button>
-            <button class="welcome-hint" data-prompt="Compare REST and GraphQL for building an API, with a table of trade-offs.">
-              <span class="hint-emoji">📊</span>
-              <span>Compare REST vs GraphQL</span>
+            <button class="welcome-hint" data-prompt="Fetch https://en.wikipedia.org/wiki/Artificial_intelligence and give me a 3-sentence summary.">
+              <span class="hint-emoji">📄</span>
+              <span>Browse a webpage</span>
             </button>
           </div>
           <div class="welcome-notice" id="welcome-notice" hidden></div>
@@ -132,7 +132,9 @@
             <textarea class="composer-input" id="composer-input" rows="1" placeholder="Message Arsvibe… (Enter to send, Shift+Enter for newline)"></textarea>
             <div class="composer-actions" id="composer-actions">
               <div class="streaming-indicator" id="streaming-indicator" hidden>
-                <span class="pulse"></span><span id="streaming-text">Streaming</span>
+                <span class="pulse"></span>
+                <span id="streaming-text">Working…</span>
+                <span class="streaming-tools" id="streaming-tools" hidden></span>
               </div>
               <button class="btn-icon" id="btn-attach-context" title="Attach last assistant message as context" aria-label="Attach context" style="display:none">
                 <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>

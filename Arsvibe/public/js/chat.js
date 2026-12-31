@@ -16,6 +16,8 @@
     els.send = document.getElementById('btn-send');
     els.stop = document.getElementById('btn-stop');
     els.streamIndicator = document.getElementById('streaming-indicator');
+    els.streamText = document.getElementById('streaming-text');
+    els.streamTools = document.getElementById('streaming-tools');
     els.convList = document.getElementById('conv-list');
     els.modelBadge = document.querySelector('.model-badge');
     els.modelMenu = document.getElementById('model-menu');
@@ -263,6 +265,11 @@
       }
     }
     if (m.role === 'user') {
+      const editBtn = document.createElement('button');
+      editBtn.innerHTML = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg> Edit';
+      editBtn.addEventListener('click', () => startEdit(row, convId, m));
+      meta.appendChild(editBtn);
+
       const exportBtn = document.createElement('button');
       exportBtn.innerHTML = '<svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5M12 15V3"/></svg> Export';
       exportBtn.addEventListener('click', () => exportConversation(convId));
@@ -322,14 +329,48 @@
   // Send / stream
   // ------------------------------------------------------------------------
 
+  // Keep the most recent messages; fold older turns into a compact summary
+  // so long conversations stay within the model's context window.
+  const KEEP_RECENT = 20;
+  const COMPACT_THRESHOLD = 24;
+
+  function compactSummary(messages) {
+    const userTopics = messages
+      .filter((m) => m.role === 'user' && m.content)
+      .map((m) => m.content.replace(/\s+/g, ' ').slice(0, 120));
+    const assistantTopics = messages
+      .filter((m) => m.role === 'assistant' && m.content)
+      .map((m) => m.content.replace(/\s+/g, ' ').slice(0, 120));
+    const lines = ['## Summary of earlier conversation'];
+    if (userTopics.length) {
+      lines.push('User asked about:');
+      lines.push(...userTopics.slice(0, 10).map((t, i) => `${i + 1}. ${t}`));
+    }
+    if (assistantTopics.length) {
+      lines.push('Arsvibe answered with:');
+      lines.push(...assistantTopics.slice(0, 6).map((t, i) => `${i + 1}. ${t}`));
+    }
+    return lines.join('\n');
+  }
+
   function buildMessages() {
     const conv = Store.getConversation(Store.getState().activeConvId);
     const s = Store.getState();
-    const out = [];
+    const all = [];
     for (const m of conv.messages) {
       if (m.role === 'system') continue;
-      out.push({ role: m.role, content: m.content });
+      all.push({ role: m.role, content: m.content });
     }
+
+    let out = all;
+    let compactNote = '';
+    if (all.length > COMPACT_THRESHOLD) {
+      const older = all.slice(0, all.length - KEEP_RECENT);
+      const recent = all.slice(all.length - KEEP_RECENT);
+      compactNote = compactSummary(older) + '\n\n';
+      out = recent;
+    }
+
     let system = conv?.systemPrompt || s.systemPrompt;
 
     // Agent overlay: when tools are enabled, instruct the model to plan,
@@ -349,6 +390,9 @@
         system += '\n\n## Memory — topics discussed earlier in this conversation\n'
           + past.map((p, i) => `${i + 1}. ${p}`).join('\n');
       }
+    }
+    if (compactNote) {
+      system = `${compactNote}${system}`;
     }
     return { out, system };
   }
@@ -410,6 +454,62 @@
     await streamAssistant(conv.id, assistantIndex, out, system, assistantMsg);
   }
 
+  /** Inline editing for user messages — saves and re-runs from that point. */
+  function startEdit(row, convId, msg) {
+    if (streaming) return;
+    const conv = Store.getConversation(convId);
+    if (!conv) return;
+    const bubble = row.querySelector('.msg-bubble');
+    if (!bubble) return;
+
+    const editor = document.createElement('div');
+    editor.className = 'msg-editor';
+
+    const textarea = document.createElement('textarea');
+    textarea.className = 'msg-editor-input';
+    textarea.value = msg.content;
+    textarea.rows = Math.max(2, Math.min(6, msg.content.split('\n').length + 1));
+
+    const actions = document.createElement('div');
+    actions.className = 'msg-editor-actions';
+    const saveBtn = document.createElement('button');
+    saveBtn.className = 'msg-editor-save';
+    saveBtn.textContent = 'Save & send';
+    const cancelBtn = document.createElement('button');
+    cancelBtn.className = 'msg-editor-cancel';
+    cancelBtn.textContent = 'Cancel';
+    actions.appendChild(saveBtn);
+    actions.appendChild(cancelBtn);
+
+    editor.appendChild(textarea);
+    editor.appendChild(actions);
+    bubble.replaceWith(editor);
+    textarea.focus();
+    textarea.setSelectionRange(textarea.value.length, textarea.value.length);
+
+    const cancel = () => {
+      editor.replaceWith(bubble);
+    };
+    cancelBtn.addEventListener('click', cancel);
+    textarea.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') { e.preventDefault(); cancel(); }
+      if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); saveBtn.click(); }
+    });
+
+    saveBtn.addEventListener('click', async () => {
+      const newText = textarea.value.trim();
+      if (!newText) return;
+      msg.content = newText;
+      // Drop everything after the edited message, then re-run from here.
+      const idx = conv.messages.indexOf(msg);
+      conv.messages.splice(idx + 1);
+      Store.update({});
+      editor.replaceWith(bubble);
+      renderMessages();
+      await send();
+    });
+  }
+
   function stop() {
     if (abortController) {
       abortController.abort();
@@ -447,6 +547,7 @@
             assistantMsg.reasoning = (assistantMsg.reasoning || '') + ev.content;
             Store.setMessageMeta(convId, assistantIndex, { reasoning: assistantMsg.reasoning });
             if (liveRow) updateThinkingBlock(liveRow, assistantMsg.reasoning);
+            setStreamStage('thinking', state.toolCalls.length);
           } else if (ev.type === 'delta') {
             assistantMsg.content += ev.content;
             Store.setMessageContent(convId, assistantIndex, assistantMsg.content);
@@ -454,6 +555,7 @@
               const bubble = liveRow.querySelector('.msg-bubble');
               if (bubble) bubble.innerHTML = Markdown.renderMarkdown(assistantMsg.content);
             }
+            setStreamStage('streaming', state.toolCalls.length);
             scrollToBottom();
           } else if (ev.type === 'tool_call') {
             const tc = { id: ev.id, name: ev.name, arguments: ev.arguments, result: null, status: 'running' };
@@ -461,6 +563,7 @@
             assistantMsg.toolCalls = [...state.toolCalls];
             Store.setMessageMeta(convId, assistantIndex, { toolCalls: assistantMsg.toolCalls });
             addToolChip(liveRow, tc);
+            setStreamStage('working', state.toolCalls.length);
           } else if (ev.type === 'tool_result') {
             const tc = state.toolCalls.find((t) => t.id === ev.id);
             if (tc) {
@@ -469,6 +572,7 @@
               assistantMsg.toolCalls = [...state.toolCalls];
               Store.setMessageMeta(convId, assistantIndex, { toolCalls: assistantMsg.toolCalls });
               updateToolChip(liveRow, tc);
+              setStreamStage('working', state.toolCalls.filter((t) => t.status === 'running').length);
             }
           } else if (ev.type === 'usage') {
             assistantMsg.usage = ev.usage;
@@ -546,6 +650,21 @@
     els.stop.hidden = !on;
     els.streamIndicator.hidden = !on;
     els.input.disabled = false;
+    if (!on) {
+      setStreamStage('working', 0);
+    }
+  }
+
+  /** Stage-aware streaming label: thinking → working → streaming. */
+  function setStreamStage(stage, toolCount) {
+    if (!els.streamText) return;
+    const labels = { thinking: 'Thinking…', working: 'Working…', streaming: 'Responding…' };
+    els.streamText.textContent = labels[stage] || 'Working…';
+    if (els.streamTools) {
+      const n = Number(toolCount) || 0;
+      els.streamTools.hidden = n <= 0;
+      els.streamTools.textContent = n > 0 ? `· ${n} tool${n > 1 ? 's' : ''}` : '';
+    }
   }
 
   function scrollToBottom(force) {
@@ -580,5 +699,5 @@
   }
 
   // Expose for app.js
-  global.Chat = { init, renderAll, send, regenerate, stop, exportConversation };
+  global.Chat = { init, renderAll, send, regenerate, stop, exportConversation, buildMessages };
 })(window);
