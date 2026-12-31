@@ -93,34 +93,11 @@
     return res.json();
   }
 
-  /**
-   * AI video generation. Body: { model, prompt, duration, size }.
-   * Resolves to { ok, url, via } or { ok: false, error }.
-   */
-  async function videoGenerate({ baseUrl, apiKey, model, prompt, duration, size }) {
-    const res = await fetch('/api/video', {
-      method: 'POST',
-      headers: headers(baseUrl, apiKey),
-      body: JSON.stringify({ model, prompt, duration, size }),
-    });
-    let data;
-    try {
-      data = await res.json();
-    } catch {
-      return { ok: false, error: `Request failed (HTTP ${res.status})` };
-    }
-    if (!res.ok || !data.ok) {
-      return { ok: false, error: data.error || `Request failed (HTTP ${res.status})` };
-    }
-    return { ok: true, url: data.url, via: data.via };
-  }
-
   global.API = {
     testConnection,
     fetchModels,
     chatStream,
     agentRun,
     health,
-    videoGenerate,
   };
 })(window);

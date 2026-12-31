@@ -18,7 +18,6 @@
  */
 import { testConnection, listModels, probeChat } from './server/llm.js';
 import { runAgent } from './server/agent.js';
-import { generateVideo } from './server/video.js';
 
 const APP_VERSION = '1.0.0';
 
@@ -195,25 +194,6 @@ async function handleApi(request, pathname) {
 
   if (request.method === 'POST' && pathname === '/api/agent/run') {
     return handleAgentRun(request);
-  }
-
-  if (request.method === 'POST' && pathname === '/api/video') {
-    const keyResult = requireKey(request);
-    if (keyResult.error) return keyResult.error;
-    const { baseUrl } = readConfig(request);
-    const body = await readJsonBody(request);
-    const result = await generateVideo({
-      baseUrl,
-      apiKey: keyResult.apiKey,
-      model: body.model,
-      prompt: body.prompt,
-      duration: body.duration,
-      size: body.size,
-    });
-    if (result.ok) {
-      return jsonResponse({ ok: true, url: result.url, via: result.via });
-    }
-    return jsonResponse({ ok: false, error: result.error }, 500);
   }
 
   return jsonResponse({ ok: false, error: 'Unknown API route.' }, 404);

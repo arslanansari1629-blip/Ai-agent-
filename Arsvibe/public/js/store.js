@@ -25,7 +25,6 @@
     knownModels: [], // [{id, name}] fetched from the API
     activeConvId: null,
     conversations: [], // [{id, title, messages, createdAt, updatedAt}]
-    videoResults: [], // [{url, model, prompt, via, ts}]
   };
 
   // Agent presets — each sets a system prompt persona.
@@ -75,6 +74,14 @@
         'curious 12-year-old. Use everyday analogies, short paragraphs and bullet points.',
     },
   ];
+
+  // Agent overlay — appended to the system prompt when tools/agent mode is on.
+  const AGENT_SYSTEM_PROMPT =
+    'You are operating as an autonomous agent with access to tools.\n'
+    + 'Work step by step: think about what is needed, call the right tools to gather '
+    + 'facts or compute results, verify tool outputs before relying on them, and only '
+    + 'then produce the final answer. If a tool fails, explain the failure and try an '
+    + 'alternative approach. Never invent tool results.';
 
   let state = loadState();
   const listeners = new Set();
@@ -190,6 +197,7 @@
   global.Store = {
     DEFAULT_BASE_URL,
     PRESETS,
+    AGENT_SYSTEM_PROMPT,
     getState,
     update,
     subscribe,

@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Arsvibe — Advanced AI Agent</title>
-  <meta name="description" content="Arsvibe — a modern AI agent with chat, tools, and AI video generation.">
+  <meta name="description" content="Arsvibe — a modern AI agent with chat, tools, web browsing, and reasoning.">
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%237c5cff'/%3E%3Ctext x='50' y='70' font-size='58' font-family='sans-serif' font-weight='bold' fill='white' text-anchor='middle'%3EA%3C/text%3E%3C/svg%3E">
   <link rel="stylesheet" href="/css/style.css">
@@ -26,17 +26,6 @@
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M18 6L6 18M6 6l12 12"/></svg>
         </button>
       </div>
-
-      <nav class="nav-tabs" id="nav-tabs">
-        <button class="nav-tab active" data-view="chat" id="nav-chat">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
-          Chat
-        </button>
-        <button class="nav-tab" data-view="video" id="nav-video">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M10 8l6 4-6 4z" fill="currentColor" stroke="none"/></svg>
-          Video
-        </button>
-      </nav>
 
       <button class="btn-new-chat" id="btn-new-chat">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
@@ -114,7 +103,7 @@
         <div id="welcome" class="welcome" hidden>
           <div class="welcome-logo">A</div>
           <h1>How can I help you today?</h1>
-          <p class="welcome-sub">Chat with your AI agent, or generate AI video — all from one workspace.</p>
+          <p class="welcome-sub">Chat with a reasoning AI agent that plans, uses tools, and browses the web — all from one workspace.</p>
           <div class="welcome-hints">
             <button class="welcome-hint" data-prompt="Explain how large language models work, in simple terms.">
               <span class="hint-emoji">💬</span>
@@ -158,91 +147,12 @@
           </div>
           <div class="composer-tip">Arsvibe can make mistakes. Verify important information.</div>
         </div>
+
+        <button class="btn-scroll-bottom" id="btn-scroll-bottom" title="Scroll to bottom" aria-label="Scroll to bottom" hidden>
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14M19 12l-7 7-7-7"/></svg>
+        </button>
       </div>
 
-      <!-- Video view -->
-      <div class="view video-view" id="view-video" hidden>
-        <div class="video-scroll">
-          <div class="video-container">
-            <div class="video-hero">
-              <div class="video-hero-icon">
-                <svg width="32" height="32" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M10 8l6 4-6 4z" fill="#fff" stroke="none"/></svg>
-              </div>
-              <h2>AI Video Generation</h2>
-              <p>Describe a scene, pick a model, and generate video — powered by your provider.</p>
-            </div>
-
-            <div class="video-panel">
-              <h3>
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="var(--video-accent)" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4z"/></svg>
-                Prompt <span class="badge">AI Video</span>
-              </h3>
-              <div class="video-field">
-                <textarea class="video-prompt-area" id="video-prompt" placeholder="Describe the video you want to create, e.g. A cinematic drone shot over a misty mountain valley at sunrise, slow pan, 4 seconds…"></textarea>
-              </div>
-              <div class="video-options">
-                <div class="video-field">
-                  <label for="video-model">Model</label>
-                  <div class="video-select-wrap">
-                    <select class="video-select" id="video-model"></select>
-                  </div>
-                </div>
-                <div class="video-field">
-                  <label for="video-duration">Duration</label>
-                  <div class="video-select-wrap">
-                    <select class="video-select" id="video-duration">
-                      <option value="4">4s</option>
-                      <option value="5">5s</option>
-                      <option value="8">8s</option>
-                      <option value="10">10s</option>
-                      <option value="15">15s</option>
-                      <option value="20">20s</option>
-                    </select>
-                  </div>
-                </div>
-                <div class="video-field">
-                  <label for="video-size">Aspect ratio</label>
-                  <div class="video-select-wrap">
-                    <select class="video-select" id="video-size">
-                      <option value="1280x720">16:9 landscape</option>
-                      <option value="1080x1080">1:1 square</option>
-                      <option value="720x1280">9:16 vertical</option>
-                    </select>
-                  </div>
-                </div>
-                <div class="video-field">
-                  <label for="video-preset">Prompt style</label>
-                  <div class="video-select-wrap">
-                    <select class="video-select" id="video-preset">
-                      <option value="">Custom</option>
-                      <option value="cinematic">Cinematic</option>
-                      <option value="anime">Anime</option>
-                      <option value="realistic">Realistic</option>
-                      <option value="artistic">Artistic</option>
-                      <option value="funny">Funny / Playful</option>
-                    </select>
-                  </div>
-                </div>
-              </div>
-              <div class="video-actions">
-                <button class="btn-video" id="btn-generate-video">
-                  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
-                  Generate Video
-                </button>
-                <div class="video-progress-text" id="video-progress" hidden>
-                  <div class="video-progress-bar"><div class="video-progress-bar-fill" id="video-progress-fill"></div></div>
-                  <span id="video-progress-label">Generating…</span>
-                </div>
-              </div>
-            </div>
-
-            <div class="video-results" id="video-results">
-              <div class="video-results-title">Generated Videos</div>
-              <div class="video-empty" id="video-empty">Your generated videos will appear here.</div>
-            </div>
-          </div>
-        </div>
-      </div>
     </main>
   </div>
 
@@ -287,13 +197,25 @@
 
         <div class="settings-section">
           <h3>Chat</h3>
-          <div class="field check-row">
-            <label for="settings-agent-mode">Agent mode <span class="value-chip">tools</span></label>
-            <input type="checkbox" id="settings-agent-mode">
+          <div class="field switch-row">
+            <div>
+              <div class="switch-label">Agent mode <span class="value-chip">tools</span></div>
+              <div class="switch-hint">Enables tool use: calculations, web search, browsing, memory.</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="settings-agent-mode">
+              <span class="slider"></span>
+            </label>
           </div>
-          <div class="field check-row">
-            <label for="settings-memory">Memory <span class="value-chip">context</span></label>
-            <input type="checkbox" id="settings-memory">
+          <div class="field switch-row">
+            <div>
+              <div class="switch-label">Memory <span class="value-chip">context</span></div>
+              <div class="switch-hint">Remembers topics from earlier in the conversation.</div>
+            </div>
+            <label class="switch">
+              <input type="checkbox" id="settings-memory">
+              <span class="slider"></span>
+            </label>
           </div>
           <div class="field">
             <label for="settings-temperature">Temperature <span class="value-chip" id="settings-temperature-val">0.7</span></label>
@@ -339,7 +261,6 @@
   <script src="/js/markdown.js"></script>
   <script src="/js/settings.js"></script>
   <script src="/js/chat.js"></script>
-  <script src="/js/video.js"></script>
   <script src="/js/app.js"></script>
 </body>
 </html>

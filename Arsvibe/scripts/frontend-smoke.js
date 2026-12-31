@@ -1,7 +1,7 @@
 /**
  * Frontend smoke test: loads index.html in jsdom, executes all frontend
  * scripts, and verifies core flows (boot, store, chat rendering, markdown,
- * settings, video UI) work without errors.
+ * settings, agent thinking UI) work without errors.
  */
 'use strict';
 
@@ -10,11 +10,13 @@ const path = require('path');
 const { JSDOM, VirtualConsole } = require('jsdom');
 
 const ROOT = path.join(__dirname, '..');
-// Strip external script tags — we inject the scripts manually below so they
-// execute exactly once (resources:'usable' would otherwise fetch them from
-// a live server and double-execute everything).
+// Strip external script/link tags — we inject the scripts manually below so
+// they execute exactly once (resources:'usable' would otherwise fetch them
+// from a live server and double-execute everything), and stylesheet links
+// would fail without a running server.
 const html = fs.readFileSync(path.join(ROOT, 'public', 'index.html'), 'utf8')
-  .replace(/<script[^>]*src=[^>]*><\/script>/g, '');
+  .replace(/<script[^>]*src=[^>]*><\/script>/g, '')
+  .replace(/<link[^>]*>/g, '');
 
 let failures = 0;
 function check(name, ok, detail) {
@@ -62,7 +64,6 @@ const scripts = [
   'public/js/markdown.js',
   'public/js/settings.js',
   'public/js/chat.js',
-  'public/js/video.js',
   'public/js/app.js',
 ];
 
@@ -83,16 +84,15 @@ async function main() {
   check('window.API exists', typeof window.API === 'object');
   check('window.Chat exists', typeof window.Chat === 'object');
   check('window.Settings exists', typeof window.Settings === 'object');
-  check('window.VideoUI exists', typeof window.VideoUI === 'object');
   check('window.Toast exists', typeof window.Toast === 'object');
   check('window.Markdown exists', typeof window.Markdown === 'object');
-  check('API.videoGenerate exposed', typeof window.API.videoGenerate === 'function');
 
   const s = window.Store.getState();
   check('default base URL is bansos.gratis/v1', s.baseUrl === 'https://bansos.gratis/v1', s.baseUrl);
   check('default model is Arsvibe', s.model === 'Arsvibe', s.model);
   check('presets defined', window.Store.PRESETS.length === 6);
   check('memory enabled by default', s.memoryEnabled === true);
+  check('agent prompt defined', typeof window.Store.AGENT_SYSTEM_PROMPT === 'string' && window.Store.AGENT_SYSTEM_PROMPT.length > 20);
   check('filteredModels helper exists', typeof window.Store.filteredModels === 'function');
 
   // new conversation + message rendering
@@ -145,25 +145,31 @@ async function main() {
   window.document.getElementById('model-badge').click();
   check('model menu opens', window.document.getElementById('model-menu').classList.contains('open'));
 
-  // view switching (chat → video → chat)
-  window.App.switchView('video');
-  check('video view shown', !window.document.getElementById('view-video').hidden);
-  check('chat view hidden when video active', window.document.getElementById('view-chat').hidden);
-  check('video nav tab active', window.document.getElementById('nav-video').classList.contains('active'));
-  window.App.switchView('chat');
-  check('chat view restored', !window.document.getElementById('view-chat').hidden);
+  // scroll-to-bottom button
+  const scrollBtn = window.document.getElementById('btn-scroll-bottom');
+  check('scroll-to-bottom button exists', scrollBtn !== null);
+  check('scroll-to-bottom hidden when near bottom', scrollBtn.hidden === true);
 
-  // video UI: model select populated from store
-  window.Store.update({ knownModels: [{ id: 'claude-opus-5.5', name: 'Opus 5.5' }, { id: 'gpt-6.3-astra', name: 'GPT 6.3' }] });
-  window.VideoUI.refreshModels();
-  const videoSel = window.document.getElementById('video-model');
-  check('video model select populated', videoSel.options.length === 2 && videoSel.value === 'claude-opus-5.5');
+  // thinking block rendering (agent reasoning)
+  const conv2 = window.Store.newConversation();
+  window.Store.addMessage(conv2.id, { role: 'user', content: 'Think please' });
+  window.Store.addMessage(conv2.id, { role: 'assistant', content: '**Done**', reasoning: 'Step 1: plan. Step 2: act.' });
+  window.Chat.renderAll();
+  await wait(100);
+  const thinking = window.document.querySelector('.thinking-block');
+  check('thinking block rendered for reasoning', thinking !== null && thinking.querySelector('.thinking-body').textContent.includes('Step 1'));
+  check('thinking block is collapsible', thinking.tagName === 'DETAILS' && thinking.querySelector('summary') !== null);
 
-  // video result rendering
-  window.VideoUI.addResult({ url: 'https://example.com/clip.mp4', model: 'claude-opus-5.5', prompt: 'A sunset over the ocean', via: 'videos-poll', ts: Date.now() });
-  const card = window.document.querySelector('.video-card video');
-  check('video result card rendered', card !== null && card.getAttribute('src') === 'https://example.com/clip.mp4');
-  check('video results persisted in store', window.Store.getState().videoResults.length === 1);
+  // agent mode toggle writes toolsEnabled
+  window.document.getElementById('settings-agent-mode').checked = true;
+  window.document.getElementById('settings-agent-mode').dispatchEvent(new window.Event('change'));
+  check('agent mode saved to store', window.Store.getState().toolsEnabled === true);
+  window.document.getElementById('settings-agent-mode').checked = false;
+  window.document.getElementById('settings-agent-mode').dispatchEvent(new window.Event('change'));
+
+  // no video UI remains
+  check('video view removed', window.document.getElementById('view-video') === null);
+  check('video script removed', !window.document.querySelector('script[src*="video.js"]'));
 
   // markdown edge cases
   const edge = window.Markdown.renderMarkdown('<script>alert(1)</script>\n\n**bold** <a href="javascript:alert(1)">x</a>');

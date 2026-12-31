@@ -12,7 +12,8 @@
     "test:e2e": "node scripts/e2e-test.js",
     "test:frontend": "node scripts/frontend-smoke.js",
     "test:worker": "node scripts/worker-test.js",
-    "test": "node scripts/e2e-test.js && node scripts/frontend-smoke.js && node scripts/worker-test.js"
+    "test:tools": "node scripts/tools-test.js",
+    "test": "node scripts/tools-test.js && node scripts/e2e-test.js && node scripts/frontend-smoke.js && node scripts/worker-test.js"
   },
   "keywords": [
     "ai-agent",

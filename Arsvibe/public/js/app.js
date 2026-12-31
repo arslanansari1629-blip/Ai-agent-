@@ -1,6 +1,6 @@
 /**
- * Arsvibe — app bootstrap: view switching (chat/video), toasts, theme,
- * sidebar, model sync, and keyboard shortcuts.
+ * Arsvibe — app bootstrap: toasts, theme, sidebar, model sync, keyboard
+ * shortcuts, and scroll-to-bottom handling.
  */
 (function (global) {
   'use strict';
@@ -48,31 +48,6 @@
   }
 
   // ------------------------------------------------------------------------
-  // Views (Chat / Video)
-  // ------------------------------------------------------------------------
-  function switchView(name) {
-    const viewChat = document.getElementById('view-chat');
-    const viewVideo = document.getElementById('view-video');
-    if (name === 'video') {
-      viewChat.hidden = true;
-      viewVideo.hidden = false;
-    } else {
-      viewChat.hidden = false;
-      viewVideo.hidden = true;
-    }
-    document.querySelectorAll('.nav-tab').forEach((tab) => {
-      tab.classList.toggle('active', tab.dataset.view === name);
-    });
-    if (name === 'video' && global.VideoUI && VideoUI.refreshModels) {
-      VideoUI.refreshModels();
-    }
-    // Collapse the sidebar on mobile when switching views.
-    if (window.matchMedia && window.matchMedia('(max-width: 820px)').matches) {
-      document.getElementById('sidebar').classList.add('collapsed');
-    }
-  }
-
-  // ------------------------------------------------------------------------
   // Sidebar
   // ------------------------------------------------------------------------
   function initSidebar() {
@@ -86,7 +61,26 @@
   }
 
   // ------------------------------------------------------------------------
-  // Model sync (header badge + video select)
+  // Scroll-to-bottom button
+  // ------------------------------------------------------------------------
+  function initScrollButton() {
+    const btn = document.getElementById('btn-scroll-bottom');
+    const messages = document.getElementById('messages');
+    if (!btn || !messages) return;
+    const update = () => {
+      const nearBottom = messages.scrollHeight - messages.scrollTop - messages.clientHeight < 160;
+      btn.hidden = nearBottom;
+    };
+    messages.addEventListener('scroll', update, { passive: true });
+    btn.addEventListener('click', () => {
+      messages.scrollTo({ top: messages.scrollHeight, behavior: 'smooth' });
+    });
+    update();
+    return update;
+  }
+
+  // ------------------------------------------------------------------------
+  // Model sync (header badge)
   // ------------------------------------------------------------------------
   function syncModels() {
     const s = Store.getState();
@@ -97,9 +91,6 @@
     if (known.length && !known.includes(s.model)) {
       Store.update({ model: known[0] });
     }
-    if (global.VideoUI && VideoUI.updateModelOptions) {
-      VideoUI.updateModelOptions(available);
-    }
   }
 
   // ------------------------------------------------------------------------
@@ -109,14 +100,10 @@
     const s = Store.getState();
     applyTheme(s.theme);
 
-    // Nav tabs
-    document.querySelectorAll('.nav-tab').forEach((tab) => {
-      tab.addEventListener('click', () => switchView(tab.dataset.view));
-    });
-
-    // Theme + sidebar
+    // Theme + sidebar + scroll button
     document.getElementById('btn-theme').addEventListener('click', toggleTheme);
     initSidebar();
+    initScrollButton();
 
     // Settings via keyboard
     document.addEventListener('keydown', (e) => {
@@ -138,16 +125,12 @@
     // Initial render
     Chat.init();
     Settings.init();
-    VideoUI.init();
     Chat.renderAll();
     Settings.updateConnectionStatus('idle');
     syncModels();
-    switchView('chat');
 
-    // Keep the model lists fresh whenever the store changes.
-    Store.subscribe(() => {
-      syncModels();
-    });
+    // Keep the model list fresh whenever the store changes.
+    Store.subscribe(syncModels);
 
     // If the user already configured a key, auto-test once for the badge.
     if (s.apiKey.trim()) {
@@ -167,5 +150,5 @@
   }
 
   global.Toast = { show: showToast };
-  global.App = { toast: showToast, switchView, applyTheme };
+  global.App = { toast: showToast, applyTheme };
 })(window);

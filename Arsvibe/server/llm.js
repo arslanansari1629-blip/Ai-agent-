@@ -183,6 +183,7 @@ async function* streamChat({ baseUrl, apiKey, body, onUsage, signal }) {
       const data = await res.json();
       if (data.error) throw new Error(describeHttpError(200, JSON.stringify(data.error)));
       const choice = data.choices?.[0]?.message || {};
+      if (choice.reasoning_content) yield { type: 'reasoning', content: choice.reasoning_content };
       if (choice.content) yield { type: 'delta', content: choice.content };
       if (choice.tool_calls && choice.tool_calls.length) {
         yield { type: 'tool_calls', calls: extractToolCalls(choice.tool_calls) };
@@ -239,6 +240,7 @@ async function* streamChat({ baseUrl, apiKey, body, onUsage, signal }) {
           const choice = chunk.choices?.[0];
           if (!choice) continue;
           const delta = choice.delta || {};
+          if (delta.reasoning_content) yield { type: 'reasoning', content: delta.reasoning_content };
           if (delta.content) yield { type: 'delta', content: delta.content };
           if (delta.tool_calls && delta.tool_calls.length) {
             sawToolCalls = true;
@@ -299,6 +301,7 @@ async function completeChat({ baseUrl, apiKey, body, signal }) {
   const choice = data.choices?.[0]?.message || {};
   return {
     content: choice.content || '',
+    reasoning: choice.reasoning_content || '',
     toolCalls: choice.tool_calls || [],
     usage: data.usage || null,
     finishReason: data.choices?.[0]?.finish_reason || null,
@@ -323,6 +326,7 @@ async function* chatCompletion({ baseUrl, apiKey, body, onUsage, signal }) {
     if ((signal && signal.aborted) || sawDelta) throw err;
 
     const result = await completeChat({ baseUrl, apiKey, body, signal });
+    if (result.reasoning) yield { type: 'reasoning', content: result.reasoning };
     if (result.content) yield { type: 'delta', content: result.content };
     if (result.toolCalls && result.toolCalls.length) {
       yield { type: 'tool_calls', calls: extractToolCalls(result.toolCalls) };

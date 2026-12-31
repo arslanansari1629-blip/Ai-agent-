@@ -13,7 +13,6 @@ const path = require('path');
 const express = require('express');
 const { testConnection, listModels, probeChat } = require('./llm');
 const { runAgent } = require('./agent');
-const { generateVideo } = require('./video');
 
 const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -193,30 +192,6 @@ app.post('/api/agent/run', async (req, res) => {
     res.json({ ok: true, answer, events, finishReason: result.finishReason, usage: result.usage });
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message || String(err) });
-  }
-});
-
-/** AI video generation — calls the provider's video endpoint with the selected model. */
-app.post('/api/video', async (req, res) => {
-  const key = requireKey(req, res);
-  if (!key) return;
-
-  const { baseUrl } = readConfig(req);
-  const { model, prompt, duration, size } = req.body || {};
-
-  const result = await generateVideo({
-    baseUrl,
-    apiKey: key,
-    model,
-    prompt,
-    duration,
-    size,
-  });
-
-  if (result.ok) {
-    res.json({ ok: true, url: result.url, via: result.via });
-  } else {
-    res.status(500).json({ ok: false, error: result.error });
   }
 });
 

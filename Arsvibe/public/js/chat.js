@@ -209,7 +209,21 @@
     bubble.className = 'msg-bubble';
 
     if (m.role === 'assistant') {
-      bubble.innerHTML = Markdown.renderMarkdown(m.content || '');
+      if (m.reasoning) {
+        const thinking = document.createElement('details');
+        thinking.className = 'thinking-block';
+        const summary = document.createElement('summary');
+        summary.textContent = 'Thinking';
+        const body = document.createElement('div');
+        body.className = 'thinking-body';
+        body.textContent = m.reasoning;
+        thinking.appendChild(summary);
+        thinking.appendChild(body);
+        bubble.appendChild(thinking);
+      }
+      const mdWrap = document.createElement('div');
+      mdWrap.innerHTML = Markdown.renderMarkdown(m.content || '');
+      bubble.appendChild(mdWrap);
       if (m.toolCalls && m.toolCalls.length) {
         const chips = document.createElement('div');
         chips.className = 'tool-chips';
@@ -318,6 +332,12 @@
     }
     let system = conv?.systemPrompt || s.systemPrompt;
 
+    // Agent overlay: when tools are enabled, instruct the model to plan,
+    // act with tools and verify before answering.
+    if (s.toolsEnabled) {
+      system = `${system}\n\n${Store.AGENT_SYSTEM_PROMPT}`;
+    }
+
     // Memory: fold the topics of earlier turns into the system prompt so the
     // agent retains context across a long session even if history is trimmed.
     if (s.memoryEnabled && conv) {
@@ -423,7 +443,11 @@
           toolsEnabled: s.toolsEnabled,
         },
         onEvent: (ev) => {
-          if (ev.type === 'delta') {
+          if (ev.type === 'reasoning') {
+            assistantMsg.reasoning = (assistantMsg.reasoning || '') + ev.content;
+            Store.setMessageMeta(convId, assistantIndex, { reasoning: assistantMsg.reasoning });
+            if (liveRow) updateThinkingBlock(liveRow, assistantMsg.reasoning);
+          } else if (ev.type === 'delta') {
             assistantMsg.content += ev.content;
             Store.setMessageContent(convId, assistantIndex, assistantMsg.content);
             if (liveRow) {
@@ -470,6 +494,26 @@
       // Re-render the full message list to fix highlighting/meta.
       renderMessages();
     }
+  }
+
+  function updateThinkingBlock(row, reasoning) {
+    if (!row) return;
+    let block = row.querySelector('.thinking-block');
+    if (!block) {
+      block = document.createElement('details');
+      block.className = 'thinking-block';
+      const summary = document.createElement('summary');
+      summary.textContent = 'Thinking';
+      const body = document.createElement('div');
+      body.className = 'thinking-body';
+      block.appendChild(summary);
+      block.appendChild(body);
+      const bodyEl = row.querySelector('.msg-body');
+      const bubble = row.querySelector('.msg-bubble');
+      if (bodyEl && bubble) bodyEl.insertBefore(block, bubble);
+    }
+    const body = block.querySelector('.thinking-body');
+    if (body) body.textContent = reasoning;
   }
 
   function addToolChip(row, tc) {

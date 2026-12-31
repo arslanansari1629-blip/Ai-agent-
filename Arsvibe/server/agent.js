@@ -3,13 +3,19 @@
  *
  * Drives a chat conversation with optional tool use:
  *   1. Stream a chat completion from the provider.
- *   2. If the model requests tool calls, execute them locally, emit events
- *      to the client (tool_call / tool_result), then re-issue the request with
- *      the tool results appended.
+ *   2. If the model requests tool calls, execute them concurrently (parallel
+ *      when the model issues several at once), emit events to the client
+ *      (tool_call / tool_result), then re-issue the request with the tool
+ *      results appended.
  *   3. Repeat until the model produces a final text answer.
+ *
+ * Reasoning deltas (`reasoning_content`) emitted by reasoning models are
+ * forwarded to the client as `reasoning` events so the UI can show the
+ * model's thinking process.
  *
  * Events emitted to the client (via onEvent):
  *   { type: 'delta', content }
+ *   { type: 'reasoning', content }
  *   { type: 'tool_call',  id, name, arguments }
  *   { type: 'tool_result', id, name, content }
  *   { type: 'usage', usage }
@@ -20,7 +26,7 @@
 const { streamChat, completeChat, chatCompletion } = require('./llm');
 const { TOOL_DEFINITIONS, executeTool } = require('./tools');
 
-const MAX_TOOL_ROUNDS = 6;
+const MAX_TOOL_ROUNDS = 8;
 
 async function runAgent({ baseUrl, apiKey, model, messages, toolsEnabled, onEvent, stream = true, signal }) {
   const workingMessages = messages.map((m) => ({ ...m }));
@@ -42,26 +48,30 @@ async function runAgent({ baseUrl, apiKey, model, messages, toolsEnabled, onEven
     if (!stream) {
       const result = await completeChat({ baseUrl, apiKey, body, signal });
       if (result.usage) usage = result.usage;
+      if (result.reasoning) onEvent({ type: 'reasoning', content: result.reasoning });
       if (result.toolCalls && result.toolCalls.length && tools) {
-        for (const tc of result.toolCalls) {
-          const id = tc.id || `call_${round}_${Math.random().toString(36).slice(2, 8)}`;
-          onEvent({ type: 'tool_call', id, name: tc.function?.name || '', arguments: tc.function?.arguments || '{}' });
-          const content = executeTool(tc.function?.name || '', tc.function?.arguments || '{}');
-          onEvent({ type: 'tool_result', id, name: tc.function?.name || '', content });
-          workingMessages.push({
-            role: 'tool',
-            tool_call_id: id,
-            name: tc.function?.name || '',
-            content,
-          });
+        const calls = result.toolCalls.map((tc, i) => ({
+          id: tc.id || `call_${round}_${i}`,
+          name: tc.function?.name || '',
+          arguments: tc.function?.arguments || '{}',
+        }));
+        for (const tc of calls) {
+          onEvent({ type: 'tool_call', id: tc.id, name: tc.name, arguments: tc.arguments });
         }
+        const results = await Promise.all(calls.map((tc) => executeTool(tc.name, tc.arguments)));
+        calls.forEach((tc, i) => {
+          onEvent({ type: 'tool_result', id: tc.id, name: tc.name, content: results[i] });
+        });
+        calls.forEach((tc, i) => {
+          workingMessages.push({ role: 'tool', tool_call_id: tc.id, name: tc.name, content: results[i] });
+        });
         workingMessages.push({
           role: 'assistant',
           content: result.content || '',
-          tool_calls: result.toolCalls.map((tc, i) => ({
-            id: tc.id || `call_${round}_${i}`,
+          tool_calls: calls.map((tc) => ({
+            id: tc.id,
             type: 'function',
-            function: { name: tc.function?.name || '', arguments: tc.function?.arguments || '{}' },
+            function: { name: tc.name, arguments: tc.arguments },
           })),
         });
         continue;
@@ -74,6 +84,7 @@ async function runAgent({ baseUrl, apiKey, model, messages, toolsEnabled, onEven
     // Streaming path
     let roundToolCalls = null;
     let roundUsage = null;
+    let roundReasoning = '';
     const assistantMessage = { role: 'assistant', content: '', tool_calls: [] };
 
     for await (const event of chatCompletion({
@@ -83,6 +94,9 @@ async function runAgent({ baseUrl, apiKey, model, messages, toolsEnabled, onEven
       if (event.type === 'delta') {
         assistantMessage.content += event.content;
         onEvent({ type: 'delta', content: event.content });
+      } else if (event.type === 'reasoning') {
+        roundReasoning += event.content;
+        onEvent({ type: 'reasoning', content: event.content });
       } else if (event.type === 'tool_calls') {
         roundToolCalls = event.calls;
       } else if (event.type === 'usage') {
@@ -99,12 +113,21 @@ async function runAgent({ baseUrl, apiKey, model, messages, toolsEnabled, onEven
       }));
       workingMessages.push(assistantMessage);
 
+      // Emit all tool_call events first, then run the tools concurrently so
+      // independent calls finish in parallel. Results are emitted as each
+      // tool completes; messages are appended in call order.
       for (const tc of roundToolCalls) {
         onEvent({ type: 'tool_call', id: tc.id, name: tc.name, arguments: tc.arguments });
-        const content = executeTool(tc.name, tc.arguments);
-        onEvent({ type: 'tool_result', id: tc.id, name: tc.name, content });
-        workingMessages.push({ role: 'tool', tool_call_id: tc.id, name: tc.name, content });
       }
+      const results = await Promise.all(
+        roundToolCalls.map((tc) => executeTool(tc.name, tc.arguments))
+      );
+      roundToolCalls.forEach((tc, i) => {
+        onEvent({ type: 'tool_result', id: tc.id, name: tc.name, content: results[i] });
+      });
+      roundToolCalls.forEach((tc, i) => {
+        workingMessages.push({ role: 'tool', tool_call_id: tc.id, name: tc.name, content: results[i] });
+      });
       continue; // ask the model again with tool results
     }
 

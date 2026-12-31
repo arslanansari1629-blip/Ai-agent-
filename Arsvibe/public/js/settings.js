@@ -69,13 +69,10 @@
     els.fetchModels.addEventListener('click', onFetchModels);
 
     els.clearConvs.addEventListener('click', () => {
-      if (confirm('Clear all conversations and stored video results? Settings are kept. This cannot be undone.')) {
-        const s = Store.getState();
-        Store.update({ conversations: [], activeConvId: null, videoResults: [] });
+      if (confirm('Clear all conversations? Settings are kept. This cannot be undone.')) {
+        Store.update({ conversations: [], activeConvId: null });
         Chat.renderAll();
-        if (global.VideoUI && VideoUI.renderResults) VideoUI.renderResults();
         Toast.show('Conversations cleared', 'success');
-        updateConnectionStatus(s.apiKey ? 'idle' : 'idle');
       }
     });
 
@@ -154,9 +151,6 @@
         if (result.models && result.models.length) {
           Store.update({ knownModels: result.models });
           syncFromState();
-          if (global.VideoUI && VideoUI.updateModelOptions) {
-            VideoUI.updateModelOptions(Store.filteredModels());
-          }
         }
         updateConnectionStatus('ok');
       } else {
@@ -188,9 +182,6 @@
       if (result.ok && result.models.length) {
         Store.update({ knownModels: result.models });
         syncFromState();
-        if (global.VideoUI && VideoUI.updateModelOptions) {
-          VideoUI.updateModelOptions(Store.filteredModels());
-        }
         setTestResult(`✓ ${result.models.length} model(s) loaded in ${result.latencyMs} ms`, 'ok');
         updateConnectionStatus('ok');
         Toast.show(`Loaded ${result.models.length} model(s)`, 'success');

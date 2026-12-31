@@ -143,29 +143,36 @@ async function main() {
     check('POST /api/agent/run (non-streaming)', run.ok === true && run.answer.includes('61'),
       (run.answer || '').slice(0, 60));
 
-    // 5b. AI video generation — mock /v1/videos returns a job, polling
-    // resolves to a succeeded status with a mock mp4 URL.
-    const video = await (await fetch(`${BASE}/api/video`, {
+    // 5b. reasoning stream: mock emits reasoning_content before the answer
+    res = await fetch(`${BASE}/api/chat`, {
       method: 'POST',
       headers: CONFIG,
       body: JSON.stringify({
-        model: 'claude-opus-5.5',
-        prompt: 'A cinematic drone shot over misty mountains at sunrise',
-        duration: 5,
-        size: '1280x720',
+        model: 'arsvibe',
+        messages: [{ role: 'user', content: 'Hello reasoning' }],
       }),
-    })).json();
-    check('POST /api/video generates a video URL',
-      video.ok === true && /^https?:\/\/.+\.mp4/.test(video.url || ''),
-      `${video.via || 'unknown'} → ${video.url || video.error}`);
-
-    // 5c. missing API key on /api/video
-    const videoNoKey = await fetch(`${BASE}/api/video`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-base-url': CONFIG['x-base-url'] },
-      body: JSON.stringify({ model: 'claude-opus-5.5', prompt: 'test' }),
     });
-    check('video route rejects missing API key', videoNoKey.status === 400);
+    events = await readSse(res);
+    const reasoning = events.filter((e) => e.type === 'reasoning').map((e) => e.content).join('');
+    check('reasoning events streamed', reasoning.includes('Thinking through'), reasoning.slice(0, 60));
+
+    // 5c. parallel tool calls — user message with "parallel" makes the mock
+    // issue two tool calls at once; the agent must execute both.
+    res = await fetch(`${BASE}/api/chat`, {
+      method: 'POST',
+      headers: CONFIG,
+      body: JSON.stringify({
+        model: 'arsvibe',
+        messages: [{ role: 'user', content: 'Please run these in parallel' }],
+        toolsEnabled: true,
+      }),
+    });
+    events = await readSse(res);
+    const parallelCalls = events.filter((e) => e.type === 'tool_call');
+    const parallelResults = events.filter((e) => e.type === 'tool_result');
+    check('parallel tool calls executed (2 calls)',
+      parallelCalls.length === 2 && parallelResults.length === 2,
+      `${parallelCalls.length} calls, ${parallelResults.length} results`);
 
     // 6. error paths
     const noKey = await fetch(`${BASE}/api/chat`, {

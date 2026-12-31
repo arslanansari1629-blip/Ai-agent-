@@ -1,9 +1,12 @@
 /**
  * Arsvibe — local agent tools.
  *
- * These are deterministic, network-free tools the agent can call during a
+ * These are deterministic, network-backed tools the agent can call during a
  * conversation (OpenAI-compatible function calling). They are executed
  * server-side so the model never needs direct network access.
+ *
+ * All implementations are async — network-backed tools (web search, page
+ * fetch) resolve asynchronously, and local tools resolve immediately.
  */
 'use strict';
 
@@ -204,6 +207,82 @@ function toolMemory(args) {
   throw new Error(`Unknown memory action: ${action}`);
 }
 
+// ---------------------------------------------------------------------------
+// Web search — DuckDuckGo Instant Answer API (no key required).
+// ---------------------------------------------------------------------------
+const DDG_API = 'https://api.duckduckgo.com/';
+
+async function toolWebSearch(args) {
+  const query = String(args.query || '').trim();
+  if (!query) throw new Error('query is required');
+
+  const url = `${DDG_API}?q=${encodeURIComponent(query)}&format=json&no_html=1&skip_disambig=1`;
+  const res = await fetch(url, {
+    headers: { 'User-Agent': 'Arsvibe/1.0.0' },
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) throw new Error(`Search provider returned HTTP ${res.status}`);
+
+  const data = await res.json();
+  const lines = [];
+  if (data.AbstractText) {
+    lines.push(`Abstract: ${data.AbstractText}`);
+    if (data.AbstractURL) lines.push(`Source: ${data.AbstractURL}`);
+  }
+  const topics = (data.RelatedTopics || []).filter((t) => t && t.Text);
+  if (topics.length) {
+    lines.push('Top results:');
+    for (const t of topics.slice(0, 5)) {
+      const first = String(t.Text).split(' - ')[0].slice(0, 200);
+      lines.push(`- ${first}`);
+    }
+  }
+  if (!lines.length) {
+    return `No instant-answer results for "${query}". Try rephrasing or use fetch_url to browse a specific page.`;
+  }
+  return lines.join('\n');
+}
+
+// ---------------------------------------------------------------------------
+// Page fetch — retrieve a URL and return readable text.
+// ---------------------------------------------------------------------------
+async function toolFetchUrl(args) {
+  const url = String(args.url || '').trim();
+  if (!url) throw new Error('url is required');
+  if (!/^https?:\/\//i.test(url)) throw new Error('url must start with http:// or https://');
+
+  const res = await fetch(url, {
+    headers: { 'User-Agent': 'Arsvibe/1.0.0' },
+    redirect: 'follow',
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!res.ok) throw new Error(`Page returned HTTP ${res.status}`);
+
+  const contentType = res.headers.get('content-type') || '';
+  const raw = await res.text();
+
+  let text = raw;
+  if (contentType.includes('html') || raw.trimStart().startsWith('<')) {
+    // Strip scripts/styles/tags and collapse whitespace.
+    text = raw
+      .replace(/<script[\s\S]*?<\/script>/gi, ' ')
+      .replace(/<style[\s\S]*?<\/style>/gi, ' ')
+      .replace(/<[^>]+>/g, ' ')
+      .replace(/&nbsp;/gi, ' ')
+      .replace(/&amp;/gi, '&')
+      .replace(/&lt;/gi, '<')
+      .replace(/&gt;/gi, '>')
+      .replace(/&quot;/gi, '"')
+      .replace(/&#39;|&apos;/gi, "'")
+      .replace(/\s+/g, ' ')
+      .trim();
+  }
+  const max = 6000;
+  if (text.length > max) text = `${text.slice(0, max)}\n… [truncated]`;
+  if (!text) return 'The page returned no readable content.';
+  return `Content of ${url}:\n${text}`;
+}
+
 const TOOL_DEFINITIONS = [
   {
     type: 'function',
@@ -236,6 +315,36 @@ const TOOL_DEFINITIONS = [
   {
     type: 'function',
     function: {
+      name: 'web_search',
+      description:
+        'Search the web for current information, facts, news or definitions. Returns an abstract and top results. Use for anything that requires up-to-date or real-world knowledge.',
+      parameters: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: 'The search query' },
+        },
+        required: ['query'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'fetch_url',
+      description:
+        'Fetch a web page or document and return its readable text content. Use to read a specific URL the user mentioned or to dig deeper into a topic.',
+      parameters: {
+        type: 'object',
+        properties: {
+          url: { type: 'string', description: 'Full http(s) URL to fetch' },
+        },
+        required: ['url'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'memory',
       description:
         'A persistent scratchpad for this conversation. Save important facts, decisions or notes so they survive across the conversation, or retrieve/clear them.',
@@ -255,10 +364,12 @@ const TOOL_DEFINITIONS = [
 const TOOL_IMPLEMENTATIONS = {
   calculator: toolCalculator,
   get_current_datetime: toolGetDateTime,
+  web_search: toolWebSearch,
+  fetch_url: toolFetchUrl,
   memory: toolMemory,
 };
 
-function executeTool(name, argsJson) {
+async function executeTool(name, argsJson) {
   const fn = TOOL_IMPLEMENTATIONS[name];
   if (!fn) return `Unknown tool: ${name}`;
   let args;
@@ -268,7 +379,7 @@ function executeTool(name, argsJson) {
     args = {};
   }
   try {
-    return String(fn(args));
+    return String(await fn(args));
   } catch (err) {
     return `Tool error: ${err.message}`;
   }
