@@ -64,6 +64,7 @@ const scripts = [
   'public/js/markdown.js',
   'public/js/settings.js',
   'public/js/chat.js',
+  'public/js/build.js',
   'public/js/app.js',
 ];
 
@@ -86,6 +87,10 @@ async function main() {
   check('window.Settings exists', typeof window.Settings === 'object');
   check('window.Toast exists', typeof window.Toast === 'object');
   check('window.Markdown exists', typeof window.Markdown === 'object');
+  check('window.BuildUI exists', typeof window.BuildUI === 'object');
+  check('Build view present', window.document.getElementById('view-build') !== null);
+  check('Build view hidden initially', window.document.getElementById('view-build').hidden === true);
+  check('Chat/Build nav tabs present', window.document.getElementById('nav-chat') !== null && window.document.getElementById('nav-build') !== null);
 
   const s = window.Store.getState();
   check('default base URL is bansos.gratis/v1', s.baseUrl === 'https://bansos.gratis/v1', s.baseUrl);
@@ -172,6 +177,18 @@ async function main() {
   const scrollBtn = window.document.getElementById('btn-scroll-bottom');
   check('scroll-to-bottom button exists', scrollBtn !== null);
   check('scroll-to-bottom hidden when near bottom', scrollBtn.hidden === true);
+
+  // Build view switching
+  window.App.switchView('build');
+  check('build view shown on switch', !window.document.getElementById('view-build').hidden);
+  check('chat view hidden when build active', window.document.getElementById('view-chat').hidden);
+  check('build nav tab active', window.document.getElementById('nav-build').classList.contains('active'));
+  await wait(150);
+  check('gallery renders (empty state)', window.document.querySelector('.sites-empty') !== null || window.document.querySelector('.site-card') !== null);
+  check('build prompt bar present', window.document.getElementById('build-prompt') !== null);
+  check('device toggle present', window.document.getElementById('device-desktop') !== null && window.document.getElementById('device-mobile') !== null);
+  window.App.switchView('chat');
+  check('chat view restored', !window.document.getElementById('view-chat').hidden);
 
   // thinking block rendering (agent reasoning)
   const conv2 = window.Store.newConversation();

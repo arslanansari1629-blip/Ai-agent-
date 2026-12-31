@@ -7,8 +7,13 @@
  *
  * All implementations are async — network-backed tools (web search, page
  * fetch) resolve asynchronously, and local tools resolve immediately.
+ *
+ * The website tools (build_website, edit_website, list_websites) let the
+ * agent build entire static websites, served at /sites/<id>/.
  */
 'use strict';
+
+const { saveSite, listSites, deleteSite: deleteSiteStore } = require('./sitebuilder');
 
 // ---------------------------------------------------------------------------
 // In-memory scratchpad memory, keyed by conversation id.
@@ -308,6 +313,54 @@ async function toolFetchUrl(args) {
   }, 'Page fetch');
 }
 
+// ---------------------------------------------------------------------------
+// Website building — the agent can build entire static websites.
+// ---------------------------------------------------------------------------
+function toolBuildWebsite(args) {
+  const name = String(args.name || '').trim() || 'Untitled site';
+  const description = String(args.description || '').trim();
+  const files = args.files;
+  if (!files || typeof files !== 'object' || !Object.keys(files).length) {
+    throw new Error('files is required — provide the site files as a JSON object of path → content');
+  }
+  const result = saveSite({ name, description, files });
+  if (!result.ok) throw new Error(result.error);
+  return [
+    `Website "${result.site.name}" built successfully (${result.site.fileCount} file(s)).`,
+    `Preview: /sites/${result.site.id}/`,
+    'Share the preview URL with the user. The site is a complete static site with index.html.',
+  ].join('\n');
+}
+
+function toolEditWebsite(args) {
+  const id = String(args.id || '').trim();
+  if (!id) throw new Error('id is required — the id of the site to edit');
+  const files = args.files;
+  if (!files || typeof files !== 'object' || !Object.keys(files).length) {
+    throw new Error('files is required — provide the files to change as a JSON object of path → content');
+  }
+  const result = saveSite({
+    id,
+    name: args.name ? String(args.name) : undefined,
+    description: args.description ? String(args.description) : undefined,
+    files,
+  });
+  if (!result.ok) throw new Error(result.error);
+  return [
+    `Website ${result.site.id} updated (${result.site.fileCount} file(s)).`,
+    `Preview: /sites/${result.site.id}/`,
+  ].join('\n');
+}
+
+function toolListWebsites() {
+  const sites = listSites();
+  if (!sites.length) return 'No websites have been built yet.';
+  return [
+    `${sites.length} website(s) built:`,
+    ...sites.map((s) => `- ${s.name} (${s.id}) — ${s.fileCount} file(s). Preview: /sites/${s.id}/`),
+  ].join('\n');
+}
+
 const TOOL_DEFINITIONS = [
   {
     type: 'function',
@@ -370,6 +423,56 @@ const TOOL_DEFINITIONS = [
   {
     type: 'function',
     function: {
+      name: 'build_website',
+      description:
+        'Build an entire static website from a description. Provide the complete site as a JSON object of file paths to file contents (HTML, CSS, JS, images as data or SVG). Always include an index.html. The site is saved and served at /sites/<id>/ — tell the user the preview URL.',
+      parameters: {
+        type: 'object',
+        properties: {
+          name: { type: 'string', description: 'Site name, e.g. "Portfolio of Alex"' },
+          description: { type: 'string', description: 'What the site is about' },
+          files: {
+            type: 'object',
+            description: 'Map of relative file paths to file contents',
+            additionalProperties: true,
+          },
+        },
+        required: ['name', 'files'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'edit_website',
+      description:
+        'Update an existing website built earlier. Provide the site id and the files to change (full new content for each file). Get ids from list_websites.',
+      parameters: {
+        type: 'object',
+        properties: {
+          id: { type: 'string', description: 'Site id returned by build_website or list_websites' },
+          name: { type: 'string', description: 'Optional new site name' },
+          files: {
+            type: 'object',
+            description: 'Map of relative file paths to new file contents',
+            additionalProperties: true,
+          },
+        },
+        required: ['id', 'files'],
+      },
+    },
+  },
+  {
+    type: 'function',
+    function: {
+      name: 'list_websites',
+      description: 'List all websites built so far, with their ids and preview URLs.',
+      parameters: { type: 'object', properties: {} },
+    },
+  },
+  {
+    type: 'function',
+    function: {
       name: 'memory',
       description:
         'A persistent scratchpad for this conversation. Save important facts, decisions or notes so they survive across the conversation, or retrieve/clear them.',
@@ -391,6 +494,9 @@ const TOOL_IMPLEMENTATIONS = {
   get_current_datetime: toolGetDateTime,
   web_search: toolWebSearch,
   fetch_url: toolFetchUrl,
+  build_website: toolBuildWebsite,
+  edit_website: toolEditWebsite,
+  list_websites: toolListWebsites,
   memory: toolMemory,
 };
 

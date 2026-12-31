@@ -48,6 +48,29 @@
   }
 
   // ------------------------------------------------------------------------
+  // Views (Chat / Build)
+  // ------------------------------------------------------------------------
+  function switchView(name) {
+    const viewChat = document.getElementById('view-chat');
+    const viewBuild = document.getElementById('view-build');
+    if (name === 'build') {
+      viewChat.hidden = true;
+      viewBuild.hidden = false;
+      if (global.BuildUI && BuildUI.refresh) BuildUI.refresh();
+    } else {
+      viewChat.hidden = false;
+      viewBuild.hidden = true;
+    }
+    document.querySelectorAll('.nav-tab').forEach((tab) => {
+      tab.classList.toggle('active', tab.dataset.view === name);
+    });
+    // Collapse the sidebar on mobile when switching views.
+    if (window.matchMedia && window.matchMedia('(max-width: 820px)').matches) {
+      document.getElementById('sidebar').classList.add('collapsed');
+    }
+  }
+
+  // ------------------------------------------------------------------------
   // Sidebar
   // ------------------------------------------------------------------------
   function initSidebar() {
@@ -100,10 +123,23 @@
     const s = Store.getState();
     applyTheme(s.theme);
 
+    // Nav tabs
+    document.querySelectorAll('.nav-tab').forEach((tab) => {
+      tab.addEventListener('click', () => switchView(tab.dataset.view));
+    });
+
     // Theme + sidebar + scroll button
     document.getElementById('btn-theme').addEventListener('click', toggleTheme);
     initSidebar();
     initScrollButton();
+
+    // Refresh button in the Build view
+    const refreshBtn = document.getElementById('btn-refresh-sites');
+    if (refreshBtn) {
+      refreshBtn.addEventListener('click', () => {
+        if (global.BuildUI && BuildUI.refresh) BuildUI.refresh();
+      });
+    }
 
     // Settings via keyboard
     document.addEventListener('keydown', (e) => {
@@ -125,9 +161,11 @@
     // Initial render
     Chat.init();
     Settings.init();
+    BuildUI.init();
     Chat.renderAll();
     Settings.updateConnectionStatus('idle');
     syncModels();
+    switchView('chat');
 
     // Keep the model list fresh whenever the store changes.
     Store.subscribe(syncModels);
@@ -150,5 +188,5 @@
   }
 
   global.Toast = { show: showToast };
-  global.App = { toast: showToast, applyTheme };
+  global.App = { toast: showToast, applyTheme, switchView };
 })(window);

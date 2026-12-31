@@ -7,6 +7,7 @@
 'use strict';
 
 const { TOOL_DEFINITIONS, executeTool, evalExpr } = require('../server/tools');
+const { deleteSite } = require('../server/sitebuilder');
 
 let failures = 0;
 function check(name, ok, detail) {
@@ -48,8 +49,8 @@ global.fetch = async (url, init) => {
 async function main() {
   // --- tool definitions ----------------------------------------------------
   const names = TOOL_DEFINITIONS.map((t) => t.function.name);
-  check('tool definitions include all 5 tools',
-    names.length === 5 && ['calculator', 'get_current_datetime', 'web_search', 'fetch_url', 'memory']
+  check('tool definitions include all 8 tools',
+    names.length === 8 && ['calculator', 'get_current_datetime', 'web_search', 'fetch_url', 'build_website', 'edit_website', 'list_websites', 'memory']
       .every((n) => names.includes(n)),
     names.join(', '));
 
@@ -112,6 +113,36 @@ async function main() {
   // --- retry on transient failure -----------------------------------------
   const retried = await executeTool('web_search', JSON.stringify({ query: 'retry-test' }));
   check('web_search retries on 429 and succeeds', retried.includes('Abstract'), retried.slice(0, 50));
+
+  // --- website building ---------------------------------------------------
+  const built = await executeTool('build_website', JSON.stringify({
+    name: 'Test Agency Site',
+    description: 'Agency landing page',
+    files: {
+      'index.html': '<!DOCTYPE html><html><body><h1>Agency</h1></body></html>',
+      'style.css': 'body { margin: 0; }',
+    },
+  }));
+  check('build_website saves a site', built.includes('built successfully') && built.includes('/sites/'), built.slice(0, 80));
+
+  const siteId = built.match(/site_[a-z0-9_]+/)?.[0];
+  check('build_website returns a site id', !!siteId, siteId);
+
+  const listed = await executeTool('list_websites', '{}');
+  check('list_websites shows built sites', listed.includes('Test Agency Site') && listed.includes(siteId), listed.slice(0, 80));
+
+  const edited = await executeTool('edit_website', JSON.stringify({
+    id: siteId,
+    files: { 'index.html': '<!DOCTYPE html><html><body><h1>Agency v2</h1></body></html>' },
+  }));
+  check('edit_website updates a site', edited.includes('updated') && edited.includes(siteId), edited.slice(0, 80));
+
+  const buildErr = await executeTool('build_website', JSON.stringify({ name: 'No files' }));
+  check('build_website validates files', buildErr.startsWith('Tool error:'), buildErr);
+
+  if (siteId) deleteSite(siteId);
+  const afterDelete = await executeTool('list_websites', '{}');
+  check('site cleanup (delete)', !afterDelete.includes(siteId), afterDelete.slice(0, 60));
 
   console.log(failures === 0 ? '\nAll tool tests passed ✓' : `\n${failures} test(s) FAILED ✗`);
   process.exit(failures === 0 ? 0 : 1);

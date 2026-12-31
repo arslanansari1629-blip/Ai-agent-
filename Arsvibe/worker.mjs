@@ -18,6 +18,7 @@
  */
 import { testConnection, listModels, probeChat } from './server/llm.js';
 import { runAgent } from './server/agent.js';
+import { listSites, saveSite, deleteSite, readSiteFile } from './server/sitebuilder.js';
 
 const APP_VERSION = '1.0.0';
 
@@ -196,6 +197,30 @@ async function handleApi(request, pathname) {
     return handleAgentRun(request);
   }
 
+  // Generated websites (built by the agent)
+  if (request.method === 'GET' && pathname === '/api/sites') {
+    return jsonResponse({ ok: true, sites: listSites() });
+  }
+
+  if (request.method === 'POST' && pathname === '/api/sites') {
+    const body = await readJsonBody(request);
+    const result = saveSite({
+      id: body.id,
+      name: body.name,
+      description: body.description,
+      files: body.files,
+    });
+    if (result.ok) return jsonResponse({ ok: true, site: result.site });
+    return jsonResponse({ ok: false, error: result.error }, 400);
+  }
+
+  if (request.method === 'DELETE' && pathname.startsWith('/api/sites/')) {
+    const id = pathname.split('/').pop();
+    const ok = deleteSite(id);
+    if (ok) return jsonResponse({ ok: true });
+    return jsonResponse({ ok: false, error: 'Site not found.' }, 404);
+  }
+
   return jsonResponse({ ok: false, error: 'Unknown API route.' }, 404);
 }
 
@@ -206,6 +231,19 @@ const worker = {
 
     if (pathname.startsWith('/api/')) {
       return handleApi(request, pathname);
+    }
+
+    // Generated websites — served from the in-memory site store.
+    if (pathname.startsWith('/sites/')) {
+      const parts = pathname.split('/');
+      const siteId = parts[2];
+      const rel = parts.slice(3).join('/');
+      const file = readSiteFile(siteId, rel);
+      if (!file) return new Response('Site not found', { status: 404 });
+      return new Response(file.content, {
+        status: 200,
+        headers: { 'Content-Type': file.contentType },
+      });
     }
 
     // Static frontend. The ASSETS binding serves public/ with SPA fallback

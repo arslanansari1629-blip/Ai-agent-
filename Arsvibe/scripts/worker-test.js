@@ -155,6 +155,29 @@ async function main() {
     check('POST /api/agent/run (non-streaming)', run.ok === true && run.answer.includes('61'),
       (run.answer || '').slice(0, 60));
 
+    // 6b. website building on the Worker entry
+    const siteSave = await call('/api/sites', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Worker Built Site',
+        files: { 'index.html': '<!DOCTYPE html><html><body><h1>Worker Built Site</h1></body></html>' },
+      }),
+    });
+    const siteSaveData = await siteSave.json();
+    check('POST /api/sites saves a built site',
+      siteSaveData.ok === true && /^site_/.test(siteSaveData.site.id),
+      siteSaveData.site ? siteSaveData.site.name : siteSaveData.error);
+
+    const siteList = await (await call('/api/sites')).json();
+    check('GET /api/sites lists built sites',
+      siteList.ok === true && siteList.sites.some((s) => s.id === siteSaveData.site.id));
+
+    const siteServed = await call(`/sites/${siteSaveData.site.id}/`);
+    const siteHtml = await siteServed.text();
+    check('built site served at /sites/<id>/',
+      siteServed.status === 200 && siteHtml.includes('Worker Built Site'));
+
     // 7. error paths
     const noKey = await call('/api/chat', {
       method: 'POST',

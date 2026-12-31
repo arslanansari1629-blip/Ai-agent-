@@ -93,11 +93,36 @@
     return res.json();
   }
 
+  /** List sites built by the agent. */
+  async function listSites() {
+    const res = await fetch('/api/sites');
+    return res.json();
+  }
+
+  /** Create or update a generated site. */
+  async function saveSite({ id, name, description, files }) {
+    const res = await fetch('/api/sites', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ id, name, description, files }),
+    });
+    return res.json();
+  }
+
+  /** Delete a generated site. */
+  async function deleteSite(id) {
+    const res = await fetch(`/api/sites/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    return res.json();
+  }
+
   global.API = {
     testConnection,
     fetchModels,
     chatStream,
     agentRun,
     health,
+    listSites,
+    saveSite,
+    deleteSite,
   };
 })(window);

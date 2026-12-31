@@ -174,6 +174,42 @@ async function main() {
       parallelCalls.length === 2 && parallelResults.length === 2,
       `${parallelCalls.length} calls, ${parallelResults.length} results`);
 
+    // 5d. website building: POST /api/sites saves, GET /api/sites lists,
+    // GET /sites/<id>/ serves the built site.
+    const saveRes = await fetch(`${BASE}/api/sites`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        name: 'Test Portfolio',
+        description: 'A test site',
+        files: {
+          'index.html': '<!DOCTYPE html><html><body><h1>Test Portfolio</h1></body></html>',
+          'style.css': 'body { font-family: sans-serif; }',
+        },
+      }),
+    });
+    const saveData = await saveRes.json();
+    check('POST /api/sites saves a built site',
+      saveData.ok === true && /^site_/.test(saveData.site.id),
+      saveData.site ? saveData.site.name : saveData.error);
+
+    const listData = await (await fetch(`${BASE}/api/sites`)).json();
+    check('GET /api/sites lists built sites',
+      listData.ok === true && listData.sites.some((s) => s.id === saveData.site.id),
+      `${listData.sites.length} sites`);
+
+    const served = await fetch(`${BASE}/sites/${saveData.site.id}/`);
+    const servedHtml = await served.text();
+    check('built site is served at /sites/<id>/',
+      served.status === 200 && servedHtml.includes('Test Portfolio'),
+      `HTTP ${served.status}`);
+
+    const delData = await (await fetch(`${BASE}/api/sites/${saveData.site.id}`, { method: 'DELETE' })).json();
+    check('DELETE /api/sites/:id removes a site', delData.ok === true);
+
+    const gone = await fetch(`${BASE}/sites/${saveData.site.id}/`);
+    check('deleted site returns 404', gone.status === 404);
+
     // 6. error paths
     const noKey = await fetch(`${BASE}/api/chat`, {
       method: 'POST',

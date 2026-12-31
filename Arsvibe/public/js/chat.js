@@ -397,9 +397,10 @@
     return { out, system };
   }
 
-  async function send(overrideText) {
+  async function send(overrideText, opts) {
     const s = Store.getState();
     if (streaming) return;
+    const forceTools = !!(opts && opts.forceTools);
 
     const text = (overrideText !== undefined ? overrideText : els.input.value).trim();
     if (!text) return;
@@ -428,7 +429,7 @@
     const { out, system } = buildMessages();
     const assistantIndex = conv.messages.length - 1;
 
-    await streamAssistant(conv.id, assistantIndex, out, system, assistantMsg);
+    await streamAssistant(conv.id, assistantIndex, out, system, assistantMsg, { forceTools });
   }
 
   async function regenerate() {
@@ -517,8 +518,9 @@
     }
   }
 
-  async function streamAssistant(convId, assistantIndex, messages, system, assistantMsg) {
+  async function streamAssistant(convId, assistantIndex, messages, system, assistantMsg, opts) {
     const s = Store.getState();
+    const forceTools = !!(opts && opts.forceTools);
     streaming = true;
     setStreamingUI(true);
 
@@ -540,7 +542,7 @@
           system,
           temperature: s.temperature,
           maxTokens: s.maxTokens,
-          toolsEnabled: s.toolsEnabled,
+          toolsEnabled: s.toolsEnabled || forceTools,
         },
         onEvent: (ev) => {
           if (ev.type === 'reasoning') {

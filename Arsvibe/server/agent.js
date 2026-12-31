@@ -26,7 +26,7 @@
 const { streamChat, completeChat, chatCompletion } = require('./llm');
 const { TOOL_DEFINITIONS, executeTool } = require('./tools');
 
-const MAX_TOOL_ROUNDS = 8;
+const MAX_TOOL_ROUNDS = 10;
 
 async function runAgent({ baseUrl, apiKey, model, messages, toolsEnabled, onEvent, stream = true, signal }) {
   const workingMessages = messages.map((m) => ({ ...m }));

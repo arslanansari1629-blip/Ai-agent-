@@ -13,6 +13,7 @@ const path = require('path');
 const express = require('express');
 const { testConnection, listModels, probeChat } = require('./llm');
 const { runAgent } = require('./agent');
+const { listSites, saveSite, deleteSite, readSiteFile } = require('./sitebuilder');
 
 const PORT = process.env.PORT || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -193,6 +194,34 @@ app.post('/api/agent/run', async (req, res) => {
   } catch (err) {
     res.status(500).json({ ok: false, error: err.message || String(err) });
   }
+});
+
+// ---------------------------------------------------------------------------
+// Generated websites (built by the agent's website tools)
+// ---------------------------------------------------------------------------
+app.get('/api/sites', (req, res) => {
+  res.json({ ok: true, sites: listSites() });
+});
+
+app.post('/api/sites', (req, res) => {
+  const { id, name, description, files } = req.body || {};
+  const result = saveSite({ id, name, description, files });
+  if (result.ok) res.json({ ok: true, site: result.site });
+  else res.status(400).json({ ok: false, error: result.error });
+});
+
+app.delete('/api/sites/:id', (req, res) => {
+  const ok = deleteSite(req.params.id);
+  if (ok) res.json({ ok: true });
+  else res.status(404).json({ ok: false, error: 'Site not found.' });
+});
+
+// Serve generated sites at /sites/<id>/<path>
+app.get('/sites/:id/*', (req, res) => {
+  const rel = req.path.slice(`/sites/${req.params.id}/`.length);
+  const file = readSiteFile(req.params.id, rel);
+  if (!file) return res.status(404).send('Site not found');
+  res.type(file.contentType).send(file.content);
 });
 
 // ---------------------------------------------------------------------------

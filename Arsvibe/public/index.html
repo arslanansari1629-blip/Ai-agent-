@@ -27,6 +27,17 @@
         </button>
       </div>
 
+      <nav class="nav-tabs" id="nav-tabs">
+        <button class="nav-tab active" data-view="chat" id="nav-chat">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg>
+          Chat
+        </button>
+        <button class="nav-tab" data-view="build" id="nav-build">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 22h20M4 22V10l8-6 8 6v12M9 22v-6h6v6"/></svg>
+          Build
+        </button>
+      </nav>
+
       <button class="btn-new-chat" id="btn-new-chat">
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
         New Chat
@@ -155,6 +166,78 @@
         </button>
       </div>
 
+      <!-- Build view (agent-built websites) -->
+      <div class="view build-view" id="view-build" hidden>
+        <header class="chat-header">
+          <div class="header-model">
+            <h2 class="view-title">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 22h20M4 22V10l8-6 8 6v12M9 22v-6h6v6"/></svg>
+              Website Builder
+            </h2>
+          </div>
+          <div class="header-actions">
+            <button class="btn-pill" id="btn-refresh-sites" title="Refresh sites">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 4v6h-6M1 20v-6h6"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+              <span>Refresh</span>
+            </button>
+          </div>
+        </header>
+
+        <div class="build-scroll">
+          <div class="build-container">
+            <div class="build-hero">
+              <div class="build-hero-icon">
+                <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 22h20M4 22V10l8-6 8 6v12M9 22v-6h6v6"/></svg>
+              </div>
+              <h2>Ask Arsvibe to build a website</h2>
+              <p>Describe what you want — a portfolio, landing page, dashboard, blog — and Arsvibe builds and previews the full site.</p>
+            </div>
+
+            <div class="build-prompt-bar">
+              <textarea class="build-prompt" id="build-prompt" rows="2" placeholder="e.g. Build a modern landing page for a coffee shop called 'Bean & Brew' with a hero section, menu, and contact form."></textarea>
+              <button class="btn-build" id="btn-build-site">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>
+                Build with Arsvibe
+              </button>
+            </div>
+
+            <div class="build-workspace" id="workspace">
+              <div class="workspace-toolbar">
+                <span class="preview-name" id="preview-name"></span>
+                <div class="device-toggle">
+                  <button class="device-btn active" id="device-desktop" title="Desktop view">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8M12 17v4"/></svg>
+                    Desktop
+                  </button>
+                  <button class="device-btn" id="device-mobile" title="Mobile view">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="7" y="2" width="10" height="20" rx="2"/><path d="M11 18h2"/></svg>
+                    Mobile
+                  </button>
+                  <button class="device-btn" id="btn-open-preview" title="Open in new tab">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/><path d="M15 3h6v6M10 14L21 3"/></svg>
+                    Open
+                  </button>
+                </div>
+              </div>
+              <div class="preview-stage">
+                <div class="preview-placeholder" id="preview-placeholder">
+                  <div class="preview-placeholder-icon">🖥️</div>
+                  <p>Select a site from the gallery to preview it here.</p>
+                </div>
+                <iframe class="preview-frame" id="preview-frame" title="Site preview" hidden></iframe>
+              </div>
+            </div>
+
+            <div class="sites-section">
+              <div class="sites-title">
+                <span>Built Sites</span>
+                <span class="sites-count" id="sites-count"></span>
+              </div>
+              <div class="sites-grid" id="sites-grid"></div>
+            </div>
+          </div>
+        </div>
+      </div>
     </main>
   </div>
 
@@ -263,6 +346,7 @@
   <script src="/js/markdown.js"></script>
   <script src="/js/settings.js"></script>
   <script src="/js/chat.js"></script>
+  <script src="/js/build.js"></script>
   <script src="/js/app.js"></script>
 </body>
 </html>
