@@ -143,6 +143,30 @@ async function main() {
     check('POST /api/agent/run (non-streaming)', run.ok === true && run.answer.includes('61'),
       (run.answer || '').slice(0, 60));
 
+    // 5b. AI video generation — mock /v1/videos returns a job, polling
+    // resolves to a succeeded status with a mock mp4 URL.
+    const video = await (await fetch(`${BASE}/api/video`, {
+      method: 'POST',
+      headers: CONFIG,
+      body: JSON.stringify({
+        model: 'claude-opus-5.5',
+        prompt: 'A cinematic drone shot over misty mountains at sunrise',
+        duration: 5,
+        size: '1280x720',
+      }),
+    })).json();
+    check('POST /api/video generates a video URL',
+      video.ok === true && /^https?:\/\/.+\.mp4/.test(video.url || ''),
+      `${video.via || 'unknown'} → ${video.url || video.error}`);
+
+    // 5c. missing API key on /api/video
+    const videoNoKey = await fetch(`${BASE}/api/video`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', 'x-base-url': CONFIG['x-base-url'] },
+      body: JSON.stringify({ model: 'claude-opus-5.5', prompt: 'test' }),
+    });
+    check('video route rejects missing API key', videoNoKey.status === 400);
+
     // 6. error paths
     const noKey = await fetch(`${BASE}/api/chat`, {
       method: 'POST',

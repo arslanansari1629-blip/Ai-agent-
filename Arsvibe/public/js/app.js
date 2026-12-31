@@ -1,5 +1,6 @@
 /**
- * Arsvibe — app bootstrap: toasts, theme, sidebar, keyboard shortcuts.
+ * Arsvibe — app bootstrap: view switching (chat/video), toasts, theme,
+ * sidebar, model sync, and keyboard shortcuts.
  */
 (function (global) {
   'use strict';
@@ -9,8 +10,9 @@
   // ------------------------------------------------------------------------
   function showToast(text, kind) {
     const container = document.getElementById('toast-container');
+    if (!container) return;
     const toast = document.createElement('div');
-    toast.className = `toast ${kind || ''}`;
+    toast.className = `toast ${kind || ''}`.trim();
     toast.textContent = text;
     container.appendChild(toast);
     setTimeout(() => {
@@ -30,6 +32,13 @@
     if (prismTheme) {
       prismTheme.href = theme === 'light' ? '/vendor/prism-coy.css' : '/vendor/prism-okaidia.css';
     }
+    // Swap the sun/moon icon in the sidebar button.
+    const sun = document.querySelector('#btn-theme .icon-sun');
+    const moon = document.querySelector('#btn-theme .icon-moon');
+    if (sun && moon) {
+      sun.style.display = theme === 'light' ? 'block' : 'none';
+      moon.style.display = theme === 'light' ? 'none' : 'block';
+    }
   }
 
   function toggleTheme() {
@@ -39,15 +48,58 @@
   }
 
   // ------------------------------------------------------------------------
+  // Views (Chat / Video)
+  // ------------------------------------------------------------------------
+  function switchView(name) {
+    const viewChat = document.getElementById('view-chat');
+    const viewVideo = document.getElementById('view-video');
+    if (name === 'video') {
+      viewChat.hidden = true;
+      viewVideo.hidden = false;
+    } else {
+      viewChat.hidden = false;
+      viewVideo.hidden = true;
+    }
+    document.querySelectorAll('.nav-tab').forEach((tab) => {
+      tab.classList.toggle('active', tab.dataset.view === name);
+    });
+    if (name === 'video' && global.VideoUI && VideoUI.refreshModels) {
+      VideoUI.refreshModels();
+    }
+    // Collapse the sidebar on mobile when switching views.
+    if (window.matchMedia && window.matchMedia('(max-width: 820px)').matches) {
+      document.getElementById('sidebar').classList.add('collapsed');
+    }
+  }
+
+  // ------------------------------------------------------------------------
   // Sidebar
   // ------------------------------------------------------------------------
   function initSidebar() {
     const sidebar = document.getElementById('sidebar');
-    const toggle = document.getElementById('sidebar-toggle');
-    const toggleM = document.getElementById('sidebar-toggle-m');
-    const doToggle = () => sidebar.classList.toggle('collapsed');
-    toggle.addEventListener('click', doToggle);
-    if (toggleM) toggleM.addEventListener('click', doToggle);
+    const collapse = document.getElementById('btn-collapse');
+    const open = document.getElementById('sidebar-open');
+    const close = document.getElementById('sidebar-close');
+    if (collapse) collapse.addEventListener('click', () => sidebar.classList.toggle('collapsed'));
+    if (open) open.addEventListener('click', () => sidebar.classList.remove('collapsed'));
+    if (close) close.addEventListener('click', () => sidebar.classList.add('collapsed'));
+  }
+
+  // ------------------------------------------------------------------------
+  // Model sync (header badge + video select)
+  // ------------------------------------------------------------------------
+  function syncModels() {
+    const s = Store.getState();
+    const available = Store.filteredModels();
+    const known = available.map((m) => m.id);
+    // If the current model is no longer in the allowed list, fall back to the
+    // first available one (or keep a custom id that was manually typed).
+    if (known.length && !known.includes(s.model)) {
+      Store.update({ model: known[0] });
+    }
+    if (global.VideoUI && VideoUI.updateModelOptions) {
+      VideoUI.updateModelOptions(available);
+    }
   }
 
   // ------------------------------------------------------------------------
@@ -57,14 +109,16 @@
     const s = Store.getState();
     applyTheme(s.theme);
 
+    // Nav tabs
+    document.querySelectorAll('.nav-tab').forEach((tab) => {
+      tab.addEventListener('click', () => switchView(tab.dataset.view));
+    });
+
+    // Theme + sidebar
     document.getElementById('btn-theme').addEventListener('click', toggleTheme);
     initSidebar();
 
-    Store.subscribe((state) => {
-      applyTheme(state.theme);
-    });
-
-    // Keyboard shortcuts: Cmd/Ctrl+K → settings, Cmd/Ctrl+/ → focus composer
+    // Settings via keyboard
     document.addEventListener('keydown', (e) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
@@ -72,15 +126,28 @@
       }
       if ((e.metaKey || e.ctrlKey) && e.key === '/') {
         e.preventDefault();
-        document.getElementById('composer-input').focus();
+        const input = document.getElementById('composer-input');
+        if (input) input.focus();
+      }
+      if (e.key === 'Escape') {
+        const menu = document.getElementById('model-menu');
+        if (menu) menu.classList.remove('open');
       }
     });
 
-    // initial render
+    // Initial render
     Chat.init();
     Settings.init();
+    VideoUI.init();
     Chat.renderAll();
     Settings.updateConnectionStatus('idle');
+    syncModels();
+    switchView('chat');
+
+    // Keep the model lists fresh whenever the store changes.
+    Store.subscribe(() => {
+      syncModels();
+    });
 
     // If the user already configured a key, auto-test once for the badge.
     if (s.apiKey.trim()) {
@@ -100,4 +167,5 @@
   }
 
   global.Toast = { show: showToast };
+  global.App = { toast: showToast, switchView, applyTheme };
 })(window);

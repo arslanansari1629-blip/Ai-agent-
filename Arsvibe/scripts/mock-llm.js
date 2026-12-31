@@ -26,6 +26,9 @@ const MODELS = [
   { id: 'qwen2.5-7b', name: 'Qwen2.5 7B' },
 ];
 
+// Tracks poll counts for mock video jobs (jobId → poll count).
+const videoPolls = {};
+
 function readBody(req) {
   return new Promise((resolve) => {
     let data = '';
@@ -146,6 +149,35 @@ const server = http.createServer(async (req, res) => {
     });
     res.write('data: [DONE]\n\n');
     return res.end();
+  }
+
+  // Mock video generation: POST /v1/videos → returns a job id,
+  // GET /v1/videos/{id} → returns the final video URL.
+  if (req.method === 'POST' && url.pathname === '/v1/videos') {
+    const body = await readBody(req);
+    if (!body.model || !body.prompt) {
+      res.writeHead(400, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ error: { message: 'model and prompt required' } }));
+    }
+    const jobId = `video_${Date.now().toString(36)}`;
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({ id: jobId, status: 'processing' }));
+  }
+
+  if (req.method === 'GET' && url.pathname.startsWith('/v1/videos/')) {
+    const jobId = url.pathname.split('/').pop();
+    videoPolls[jobId] = (videoPolls[jobId] || 0) + 1;
+    // First poll → still processing; second poll → succeeded with URL.
+    if (videoPolls[jobId] < 2) {
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      return res.end(JSON.stringify({ id: jobId, status: 'processing' }));
+    }
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    return res.end(JSON.stringify({
+      id: jobId,
+      status: 'succeeded',
+      url: 'https://example.com/mock-video.mp4',
+    }));
   }
 
   res.writeHead(404, { 'Content-Type': 'application/json' });

@@ -15,6 +15,8 @@
     temperature: 0.7,
     maxTokens: 2048,
     toolsEnabled: false,
+    memoryEnabled: true,
+    enabledModels: '', // comma-separated filter; empty = allow all models
     systemPrompt:
       'You are Arsvibe, an advanced AI agent. Be helpful, precise and thorough. ' +
       'Use the available tools when they help. Format answers clearly with Markdown, ' +
@@ -23,6 +25,7 @@
     knownModels: [], // [{id, name}] fetched from the API
     activeConvId: null,
     conversations: [], // [{id, title, messages, createdAt, updatedAt}]
+    videoResults: [], // [{url, model, prompt, via, ts}]
   };
 
   // Agent presets — each sets a system prompt persona.
@@ -171,6 +174,19 @@
     emit();
   }
 
+  /**
+   * Known models filtered by the user's `enabledModels` comma-separated list.
+   * Empty filter → all known models are allowed.
+   */
+  function filteredModels() {
+    const allowed = (state.enabledModels || '')
+      .split(',')
+      .map((m) => m.trim().toLowerCase())
+      .filter(Boolean);
+    if (!allowed.length) return state.knownModels;
+    return state.knownModels.filter((m) => allowed.includes(String(m.id).toLowerCase()));
+  }
+
   global.Store = {
     DEFAULT_BASE_URL,
     PRESETS,
@@ -184,5 +200,6 @@
     setMessageContent,
     setMessageMeta,
     clearAllData,
+    filteredModels,
   };
 })(window);

@@ -155,6 +155,21 @@ async function main() {
     check('POST /api/agent/run (non-streaming)', run.ok === true && run.answer.includes('61'),
       (run.answer || '').slice(0, 60));
 
+    // 6b. AI video generation on the Worker entry
+    const video = await (await call('/api/video', {
+      method: 'POST',
+      headers: CONFIG,
+      body: JSON.stringify({
+        model: 'claude-opus-5.5',
+        prompt: 'A cinematic drone shot over misty mountains at sunrise',
+        duration: 5,
+        size: '1280x720',
+      }),
+    })).json();
+    check('POST /api/video generates a video URL',
+      video.ok === true && /^https?:\/\/.+\.mp4/.test(video.url || ''),
+      `${video.via || 'unknown'} → ${video.url || video.error}`);
+
     // 7. error paths
     const noKey = await call('/api/chat', {
       method: 'POST',

@@ -22,7 +22,7 @@
     els.modelMenuList = document.getElementById('model-menu-list');
     els.modelSearch = document.getElementById('model-search');
     els.presetSelect = document.getElementById('preset-select');
-    els.toolsBtn = document.getElementById('btn-tools');
+    els.toolsBtn = document.getElementById('btn-agent-mode');
     els.regenerateBtn = document.getElementById('btn-regenerate');
 
     els.regenerateBtn.addEventListener('click', regenerate);
@@ -115,8 +115,11 @@
 
   function syncHeader() {
     const s = Store.getState();
-    els.modelBadge.querySelector('#current-model').textContent = s.model;
-    els.toolsBtn.classList.toggle('on', s.toolsEnabled);
+    const label = els.modelBadge.querySelector('#model-badge-label');
+    if (label) label.textContent = s.model;
+    if (els.toolsBtn) els.toolsBtn.classList.toggle('on', s.toolsEnabled);
+    const memBtn = document.getElementById('btn-mem');
+    if (memBtn) memBtn.classList.toggle('on', s.memoryEnabled);
     const preset = Store.PRESETS.find((p) => p.system === (Store.getConversation(s.activeConvId)?.systemPrompt || s.systemPrompt));
     els.presetSelect.value = preset ? preset.id : '';
     const conv = Store.getConversation(s.activeConvId);
@@ -313,7 +316,21 @@
       if (m.role === 'system') continue;
       out.push({ role: m.role, content: m.content });
     }
-    return { out, system: conv?.systemPrompt || s.systemPrompt };
+    let system = conv?.systemPrompt || s.systemPrompt;
+
+    // Memory: fold the topics of earlier turns into the system prompt so the
+    // agent retains context across a long session even if history is trimmed.
+    if (s.memoryEnabled && conv) {
+      const past = conv.messages
+        .filter((m) => m.role === 'user' && m.content)
+        .slice(0, 12)
+        .map((m) => m.content.slice(0, 160));
+      if (past.length) {
+        system += '\n\n## Memory — topics discussed earlier in this conversation\n'
+          + past.map((p, i) => `${i + 1}. ${p}`).join('\n');
+      }
+    }
+    return { out, system };
   }
 
   async function send(overrideText) {

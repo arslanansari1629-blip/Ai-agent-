@@ -1,5 +1,6 @@
 /**
- * Arsvibe — settings modal: connection, model, generation params, agent tools.
+ * Arsvibe — settings modal: connection, model filter, generation params,
+ * agent tools, memory, and data management.
  */
 (function (global) {
   'use strict';
@@ -7,24 +8,21 @@
   const els = {};
 
   function init() {
-    els.overlay = document.getElementById('settings-overlay');
+    els.overlay = document.getElementById('settings-modal');
     els.close = document.getElementById('settings-close');
-    els.baseUrl = document.getElementById('set-base-url');
-    els.apiKey = document.getElementById('set-api-key');
+    els.baseUrl = document.getElementById('settings-baseurl');
+    els.apiKey = document.getElementById('settings-apikey');
     els.toggleKey = document.getElementById('btn-toggle-key');
-    els.test = document.getElementById('btn-test');
-    els.testResult = document.getElementById('test-result');
-    els.model = document.getElementById('set-model');
-    els.modelOptions = document.getElementById('model-options');
-    els.modelInfo = document.getElementById('model-list-info');
+    els.test = document.getElementById('btn-test-conn');
     els.fetchModels = document.getElementById('btn-fetch-models');
-    els.temperature = document.getElementById('set-temperature');
-    els.tempValue = document.getElementById('temp-value');
-    els.maxTokens = document.getElementById('set-max-tokens');
-    els.tools = document.getElementById('set-tools');
-    els.toolsState = document.getElementById('tools-state');
-    els.system = document.getElementById('set-system');
-    els.clearData = document.getElementById('btn-clear-data');
+    els.testResult = document.getElementById('test-result');
+    els.modelsFilter = document.getElementById('settings-models');
+    els.temperature = document.getElementById('settings-temperature');
+    els.tempValue = document.getElementById('settings-temperature-val');
+    els.maxTokens = document.getElementById('settings-maxtokens');
+    els.agentMode = document.getElementById('settings-agent-mode');
+    els.memory = document.getElementById('settings-memory');
+    els.clearConvs = document.getElementById('btn-clear-conversations');
 
     syncFromState();
 
@@ -42,8 +40,8 @@
       Store.update({ apiKey: els.apiKey.value.trim() });
       updateConnectionStatus('idle');
     });
-    els.model.addEventListener('change', () => {
-      Store.update({ model: els.model.value.trim() || 'Arsvibe' });
+    els.modelsFilter.addEventListener('change', () => {
+      Store.update({ enabledModels: els.modelsFilter.value });
     });
     els.temperature.addEventListener('input', () => {
       els.tempValue.textContent = parseFloat(els.temperature.value).toFixed(1);
@@ -52,31 +50,32 @@
     els.maxTokens.addEventListener('change', () => {
       Store.update({ maxTokens: Math.max(1, parseInt(els.maxTokens.value, 10) || 2048) });
     });
-    els.tools.addEventListener('change', () => {
-      const on = els.tools.checked;
-      els.toolsState.textContent = on ? 'on' : 'off';
-      Store.update({ toolsEnabled: on });
+    els.agentMode.addEventListener('change', () => {
+      Store.update({ toolsEnabled: els.agentMode.checked });
+      syncHeaderToggles();
     });
-    els.system.addEventListener('change', () => {
-      Store.update({ systemPrompt: els.system.value });
+    els.memory.addEventListener('change', () => {
+      Store.update({ memoryEnabled: els.memory.checked });
+      syncHeaderToggles();
     });
 
     els.toggleKey.addEventListener('click', () => {
       const isPw = els.apiKey.type === 'password';
       els.apiKey.type = isPw ? 'text' : 'password';
-      els.toggleKey.textContent = isPw ? '🙈' : '👁';
+      els.toggleKey.textContent = isPw ? 'Hide' : 'Show';
     });
 
     els.test.addEventListener('click', onTest);
     els.fetchModels.addEventListener('click', onFetchModels);
 
-    els.clearData.addEventListener('click', () => {
-      if (confirm('Clear all conversations, settings and the stored API key? This cannot be undone.')) {
-        Store.clearAllData();
-        syncFromState();
+    els.clearConvs.addEventListener('click', () => {
+      if (confirm('Clear all conversations and stored video results? Settings are kept. This cannot be undone.')) {
+        const s = Store.getState();
+        Store.update({ conversations: [], activeConvId: null, videoResults: [] });
         Chat.renderAll();
-        Toast.show('All local data cleared', 'success');
-        updateConnectionStatus('idle');
+        if (global.VideoUI && VideoUI.renderResults) VideoUI.renderResults();
+        Toast.show('Conversations cleared', 'success');
+        updateConnectionStatus(s.apiKey ? 'idle' : 'idle');
       }
     });
 
@@ -93,28 +92,34 @@
     els.overlay.hidden = true;
   }
 
+  /** Keep the header pills in sync with the store when settings change. */
+  function syncHeaderToggles() {
+    const s = Store.getState();
+    const agentBtn = document.getElementById('btn-agent-mode');
+    const memBtn = document.getElementById('btn-mem');
+    if (agentBtn) agentBtn.classList.toggle('on', s.toolsEnabled);
+    if (memBtn) memBtn.classList.toggle('on', s.memoryEnabled);
+  }
+
   function syncFromState() {
     const s = Store.getState();
     if (document.activeElement !== els.baseUrl) els.baseUrl.value = s.baseUrl;
     if (document.activeElement !== els.apiKey) els.apiKey.value = s.apiKey;
-    if (document.activeElement !== els.model) els.model.value = s.model;
+    if (document.activeElement !== els.modelsFilter) els.modelsFilter.value = s.enabledModels;
     if (document.activeElement !== els.temperature) els.temperature.value = s.temperature;
     els.tempValue.textContent = parseFloat(s.temperature).toFixed(1);
     if (document.activeElement !== els.maxTokens) els.maxTokens.value = s.maxTokens;
-    els.tools.checked = s.toolsEnabled;
-    els.toolsState.textContent = s.toolsEnabled ? 'on' : 'off';
-    if (document.activeElement !== els.system) els.system.value = s.systemPrompt;
+    els.agentMode.checked = s.toolsEnabled;
+    els.memory.checked = s.memoryEnabled;
+    syncHeaderToggles();
 
-    // model datalist
-    els.modelOptions.innerHTML = '';
-    for (const m of s.knownModels) {
-      const opt = document.createElement('option');
-      opt.value = m.id;
-      opt.label = m.name;
-      els.modelOptions.appendChild(opt);
-    }
+    // Model availability summary.
+    const available = s.knownModels.length;
     if (s.knownModels.length) {
-      els.modelInfo.innerHTML = `${s.knownModels.length} model(s) loaded from the API.`;
+      const filtered = Store.filteredModels();
+      els.testResult.title = `${filtered.length} of ${available} model(s) enabled.`;
+    } else {
+      els.testResult.title = '';
     }
   }
 
@@ -131,6 +136,7 @@
       return;
     }
     els.test.disabled = true;
+    els.fetchModels.disabled = true;
     setTestResult('Testing connection...', 'testing');
     updateConnectionStatus('testing');
     try {
@@ -148,6 +154,9 @@
         if (result.models && result.models.length) {
           Store.update({ knownModels: result.models });
           syncFromState();
+          if (global.VideoUI && VideoUI.updateModelOptions) {
+            VideoUI.updateModelOptions(Store.filteredModels());
+          }
         }
         updateConnectionStatus('ok');
       } else {
@@ -162,6 +171,7 @@
       updateConnectionStatus('err');
     } finally {
       els.test.disabled = false;
+      els.fetchModels.disabled = false;
     }
   }
 
@@ -171,16 +181,19 @@
       setTestResult('Enter your API key first', 'err');
       return;
     }
+    els.test.disabled = true;
     els.fetchModels.disabled = true;
     try {
       const result = await API.fetchModels(s.baseUrl, s.apiKey);
       if (result.ok && result.models.length) {
         Store.update({ knownModels: result.models });
         syncFromState();
-        els.modelInfo.textContent = `${result.models.length} model(s) loaded.`;
-        Toast.show(`Loaded ${result.models.length} model(s)`, 'success');
+        if (global.VideoUI && VideoUI.updateModelOptions) {
+          VideoUI.updateModelOptions(Store.filteredModels());
+        }
         setTestResult(`✓ ${result.models.length} model(s) loaded in ${result.latencyMs} ms`, 'ok');
         updateConnectionStatus('ok');
+        Toast.show(`Loaded ${result.models.length} model(s)`, 'success');
       } else {
         setTestResult(`✗ ${result.error || 'No models found'}`, 'err');
         updateConnectionStatus('err');
@@ -188,6 +201,7 @@
     } catch (err) {
       setTestResult(`✗ ${err.message}`, 'err');
     } finally {
+      els.test.disabled = false;
       els.fetchModels.disabled = false;
     }
   }
@@ -196,22 +210,23 @@
   function updateConnectionStatus(kind) {
     const s = Store.getState();
     const badge = document.getElementById('conn-status');
-    const dot = document.getElementById('conn-dot');
     const text = document.getElementById('conn-text');
-    badge.classList.remove('ok', 'err', 'testing');
-    if (kind === 'ok') {
-      badge.classList.add('ok');
-      text.textContent = `Connected · ${s.model}`;
-    } else if (kind === 'err') {
-      badge.classList.add('err');
-      text.textContent = 'Connection failed';
-    } else if (kind === 'testing') {
-      badge.classList.add('testing');
-      text.textContent = 'Testing...';
-    } else {
-      text.textContent = s.apiKey ? 'Configured' : 'Not configured';
+    if (badge) {
+      badge.classList.remove('ok', 'err', 'testing');
+      if (kind === 'ok') {
+        badge.classList.add('ok');
+        text.textContent = `Connected · ${s.model}`;
+      } else if (kind === 'err') {
+        badge.classList.add('err');
+        text.textContent = 'Connection failed';
+      } else if (kind === 'testing') {
+        badge.classList.add('testing');
+        text.textContent = 'Testing...';
+      } else {
+        text.textContent = s.apiKey ? 'Configured' : 'Not configured';
+      }
     }
   }
 
-  global.Settings = { init, open, close, updateConnectionStatus };
+  global.Settings = { init, open, close, updateConnectionStatus, syncHeaderToggles };
 })(window);

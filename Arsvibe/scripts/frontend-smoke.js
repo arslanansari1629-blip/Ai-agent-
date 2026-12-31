@@ -1,7 +1,7 @@
 /**
  * Frontend smoke test: loads index.html in jsdom, executes all frontend
  * scripts, and verifies core flows (boot, store, chat rendering, markdown,
- * settings) work without errors.
+ * settings, video UI) work without errors.
  */
 'use strict';
 
@@ -62,6 +62,7 @@ const scripts = [
   'public/js/markdown.js',
   'public/js/settings.js',
   'public/js/chat.js',
+  'public/js/video.js',
   'public/js/app.js',
 ];
 
@@ -82,13 +83,17 @@ async function main() {
   check('window.API exists', typeof window.API === 'object');
   check('window.Chat exists', typeof window.Chat === 'object');
   check('window.Settings exists', typeof window.Settings === 'object');
+  check('window.VideoUI exists', typeof window.VideoUI === 'object');
   check('window.Toast exists', typeof window.Toast === 'object');
   check('window.Markdown exists', typeof window.Markdown === 'object');
+  check('API.videoGenerate exposed', typeof window.API.videoGenerate === 'function');
 
   const s = window.Store.getState();
   check('default base URL is bansos.gratis/v1', s.baseUrl === 'https://bansos.gratis/v1', s.baseUrl);
   check('default model is Arsvibe', s.model === 'Arsvibe', s.model);
   check('presets defined', window.Store.PRESETS.length === 6);
+  check('memory enabled by default', s.memoryEnabled === true);
+  check('filteredModels helper exists', typeof window.Store.filteredModels === 'function');
 
   // new conversation + message rendering
   const conv = window.Store.newConversation();
@@ -108,12 +113,20 @@ async function main() {
 
   // settings modal
   window.Settings.open();
-  check('settings modal opens', !window.document.getElementById('settings-overlay').hidden);
-  window.document.getElementById('set-api-key').value = 'sk-test-123';
-  window.document.getElementById('set-api-key').dispatchEvent(new window.Event('change'));
+  check('settings modal opens', !window.document.getElementById('settings-modal').hidden);
+  window.document.getElementById('settings-apikey').value = 'sk-test-123';
+  window.document.getElementById('settings-apikey').dispatchEvent(new window.Event('change'));
   check('API key saved to store', window.Store.getState().apiKey === 'sk-test-123');
   window.Settings.close();
-  check('settings modal closes', window.document.getElementById('settings-overlay').hidden);
+  check('settings modal closes', window.document.getElementById('settings-modal').hidden);
+
+  // enabled-models filter
+  window.document.getElementById('settings-models').value = 'claude-opus-5.5, gpt-6.3-astra';
+  window.document.getElementById('settings-models').dispatchEvent(new window.Event('change'));
+  check('enabled models saved', window.Store.getState().enabledModels === 'claude-opus-5.5, gpt-6.3-astra');
+  window.Store.update({ knownModels: [{ id: 'claude-opus-5.5', name: 'Opus 5.5' }, { id: 'gpt-6.3-astra', name: 'GPT 6.3' }, { id: 'other-model', name: 'Other' }] });
+  const filtered = window.Store.filteredModels();
+  check('filteredModels respects enabled list', filtered.length === 2 && filtered.every((m) => ['claude-opus-5.5', 'gpt-6.3-astra'].includes(m.id)));
 
   // theme toggle
   window.document.getElementById('btn-theme').click();
@@ -123,14 +136,34 @@ async function main() {
 
   // sidebar toggle
   const sidebar = window.document.getElementById('sidebar');
-  window.document.getElementById('sidebar-toggle').click();
+  window.document.getElementById('btn-collapse').click();
   check('sidebar collapses', sidebar.classList.contains('collapsed'));
-  window.document.getElementById('sidebar-toggle').click();
+  window.document.getElementById('btn-collapse').click();
   check('sidebar expands', !sidebar.classList.contains('collapsed'));
 
   // model menu
-  window.document.getElementById('current-model').click();
+  window.document.getElementById('model-badge').click();
   check('model menu opens', window.document.getElementById('model-menu').classList.contains('open'));
+
+  // view switching (chat → video → chat)
+  window.App.switchView('video');
+  check('video view shown', !window.document.getElementById('view-video').hidden);
+  check('chat view hidden when video active', window.document.getElementById('view-chat').hidden);
+  check('video nav tab active', window.document.getElementById('nav-video').classList.contains('active'));
+  window.App.switchView('chat');
+  check('chat view restored', !window.document.getElementById('view-chat').hidden);
+
+  // video UI: model select populated from store
+  window.Store.update({ knownModels: [{ id: 'claude-opus-5.5', name: 'Opus 5.5' }, { id: 'gpt-6.3-astra', name: 'GPT 6.3' }] });
+  window.VideoUI.refreshModels();
+  const videoSel = window.document.getElementById('video-model');
+  check('video model select populated', videoSel.options.length === 2 && videoSel.value === 'claude-opus-5.5');
+
+  // video result rendering
+  window.VideoUI.addResult({ url: 'https://example.com/clip.mp4', model: 'claude-opus-5.5', prompt: 'A sunset over the ocean', via: 'videos-poll', ts: Date.now() });
+  const card = window.document.querySelector('.video-card video');
+  check('video result card rendered', card !== null && card.getAttribute('src') === 'https://example.com/clip.mp4');
+  check('video results persisted in store', window.Store.getState().videoResults.length === 1);
 
   // markdown edge cases
   const edge = window.Markdown.renderMarkdown('<script>alert(1)</script>\n\n**bold** <a href="javascript:alert(1)">x</a>');
