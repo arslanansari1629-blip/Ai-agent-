@@ -44,7 +44,7 @@ Arsvibe/
 │   ├── llm.js           #   OpenAI-compatible client (models, test, streaming)
 │   ├── agent.js         #   Agent loop (streaming + tool execution)
 │   └── tools.js         #   Local tools: calculator, datetime, memory
-├── worker.js            # Cloudflare Workers entry (same API, same backend modules)
+├── worker.mjs           # Cloudflare Workers entry (same API, same backend modules)
 ├── wrangler.toml        # Cloudflare Workers config (static assets from public/)
 ├── public/              # Frontend (vanilla JS, zero build step)
 │   ├── index.html
@@ -81,7 +81,7 @@ Then open **http://localhost:3000**, open **Settings**, paste your API key
 
 ## Deploying to Cloudflare
 
-Arsvibe ships with a **Cloudflare Workers** entry (`worker.js`) that serves the
+Arsvibe ships with a **Cloudflare Workers** entry (`worker.mjs`) that serves the
 frontend as static assets and runs the same backend API — no build step, no
 containers.
 

@@ -16,10 +16,8 @@
  * platform-agnostic: they only use fetch, AbortSignal and TextDecoder, which
  * Workers provide, so the exact same agent logic runs in both environments.
  */
-'use strict';
-
-const { testConnection, listModels } = require('./server/llm');
-const { runAgent } = require('./server/agent');
+import { testConnection, listModels } from './server/llm.js';
+import { runAgent } from './server/agent.js';
 
 const APP_VERSION = '1.0.0';
 
@@ -208,4 +206,4 @@ const worker = {
   },
 };
 
-module.exports = worker;
+export default worker;

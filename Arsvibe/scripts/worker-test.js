@@ -89,7 +89,8 @@ async function main() {
       await new Promise((r) => setTimeout(r, 250));
     }
 
-    const { fetch: workerFetch } = require(path.join(ROOT, 'worker.js'));
+    const workerModule = await import(path.join(ROOT, 'worker.mjs'));
+    const workerFetch = workerModule.default.fetch;
     const env = { ASSETS: assets };
     const call = (pathname, init) =>
       workerFetch(new Request(`${BASE}${pathname}`, init), env);
