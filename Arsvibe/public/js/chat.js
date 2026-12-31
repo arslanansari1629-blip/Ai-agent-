@@ -654,6 +654,11 @@
     els.input.disabled = false;
     if (!on) {
       setStreamStage('working', 0);
+      try {
+        global.dispatchEvent(new CustomEvent('arsvibe:activity', {
+          detail: { stage: 'idle', toolCount: 0, active: false },
+        }));
+      } catch { /* noop */ }
     }
   }
 
@@ -667,6 +672,12 @@
       els.streamTools.hidden = n <= 0;
       els.streamTools.textContent = n > 0 ? `· ${n} tool${n > 1 ? 's' : ''}` : '';
     }
+    // Notify the activity rail.
+    try {
+      global.dispatchEvent(new CustomEvent('arsvibe:activity', {
+        detail: { stage, toolCount: Number(toolCount) || 0, active: true },
+      }));
+    } catch { /* noop */ }
   }
 
   function scrollToBottom(force) {

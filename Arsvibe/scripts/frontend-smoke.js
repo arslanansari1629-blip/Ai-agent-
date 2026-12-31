@@ -91,6 +91,10 @@ async function main() {
   check('Build view present', window.document.getElementById('view-build') !== null);
   check('Build view hidden initially', window.document.getElementById('view-build').hidden === true);
   check('Chat/Build nav tabs present', window.document.getElementById('nav-chat') !== null && window.document.getElementById('nav-build') !== null);
+  check('Aurora backdrop present', window.document.querySelector('.aurora-bg') !== null);
+  check('Activity rail present', window.document.getElementById('activity-rail') !== null);
+  check('Icon dock present', window.document.getElementById('sidebar') !== null);
+  check('Conversation drawer present', window.document.getElementById('conv-drawer') !== null);
 
   const s = window.Store.getState();
   check('default base URL is bansos.gratis/v1', s.baseUrl === 'https://bansos.gratis/v1', s.baseUrl);

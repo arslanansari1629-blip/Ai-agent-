@@ -62,7 +62,9 @@
       viewBuild.hidden = true;
     }
     document.querySelectorAll('.nav-tab').forEach((tab) => {
-      tab.classList.toggle('active', tab.dataset.view === name);
+      const on = tab.dataset.view === name;
+      tab.classList.toggle('active', on);
+      tab.classList.toggle('is-active', on);
     });
     // Collapse the sidebar on mobile when switching views.
     if (window.matchMedia && window.matchMedia('(max-width: 820px)').matches) {
@@ -71,16 +73,77 @@
   }
 
   // ------------------------------------------------------------------------
+  // Activity rail — live agent status (stage, tools, model)
+  // ------------------------------------------------------------------------
+  function initActivityRail() {
+    const stageEl = document.getElementById('activity-stage');
+    const toolsEl = document.getElementById('activity-tools');
+    const dotEl = document.getElementById('activity-dot');
+    const modelEl = document.getElementById('activity-model');
+    const countEl = document.getElementById('activity-toolcount');
+    const modeEl = document.getElementById('activity-mode');
+
+    const labels = { thinking: 'Thinking', working: 'Working', streaming: 'Responding', idle: 'Idle' };
+
+    const onActivity = (e) => {
+      const d = (e && e.detail) || {};
+      const stage = d.stage || 'idle';
+      const active = d.active !== false;
+      if (stageEl) stageEl.textContent = labels[stage] || 'Idle';
+      if (dotEl) dotEl.classList.toggle('live', active);
+      if (countEl) countEl.textContent = String(d.toolCount || 0);
+      if (toolsEl) {
+        toolsEl.innerHTML = '';
+        const n = Number(d.toolCount) || 0;
+        for (let i = 0; i < n; i += 1) {
+          const bar = document.createElement('div');
+          bar.className = 'activity-tool';
+          bar.textContent = 'tool · running';
+          toolsEl.appendChild(bar);
+        }
+      }
+    };
+    global.addEventListener('arsvibe:activity', onActivity);
+
+    const onStore = () => {
+      const s = Store.getState();
+      if (modelEl) modelEl.textContent = s.model || '';
+      if (modeEl) modeEl.textContent = s.toolsEnabled ? 'Agent' : 'Chat';
+    };
+    onStore();
+    if (Store.subscribe) Store.subscribe(onStore);
+  }
+
+  // ------------------------------------------------------------------------
   // Sidebar
   // ------------------------------------------------------------------------
   function initSidebar() {
     const sidebar = document.getElementById('sidebar');
+    const drawer = document.getElementById('conv-drawer');
     const collapse = document.getElementById('btn-collapse');
     const open = document.getElementById('sidebar-open');
     const close = document.getElementById('sidebar-close');
-    if (collapse) collapse.addEventListener('click', () => sidebar.classList.toggle('collapsed'));
-    if (open) open.addEventListener('click', () => sidebar.classList.remove('collapsed'));
-    if (close) close.addEventListener('click', () => sidebar.classList.add('collapsed'));
+    const drawerClose = document.getElementById('conv-drawer-close');
+    if (collapse) collapse.addEventListener('click', () => {
+      sidebar.classList.toggle('collapsed');
+      drawer.classList.toggle('open');
+    });
+    if (open) open.addEventListener('click', () => {
+      sidebar.classList.remove('collapsed');
+      drawer.classList.add('open');
+    });
+    if (close) close.addEventListener('click', () => {
+      sidebar.classList.add('collapsed');
+      drawer.classList.remove('open');
+    });
+    if (drawerClose) drawerClose.addEventListener('click', () => {
+      sidebar.classList.add('collapsed');
+      drawer.classList.remove('open');
+    });
+    // Show the drawer by default on desktop.
+    if (!window.matchMedia || !window.matchMedia('(max-width: 1080px)').matches) {
+      drawer.classList.add('open');
+    }
   }
 
   // ------------------------------------------------------------------------
@@ -131,6 +194,7 @@
     // Theme + sidebar + scroll button
     document.getElementById('btn-theme').addEventListener('click', toggleTheme);
     initSidebar();
+    initActivityRail();
     initScrollButton();
 
     // Refresh button in the Build view
